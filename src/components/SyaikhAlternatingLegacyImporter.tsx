@@ -106,7 +106,7 @@ export const SyaikhAlternatingLegacyImporter: React.FC<Props> = ({ schedules, in
       }
       setMessage(`Publish berhasil: ${result.published ?? rows.length} jadwal insidental bertanggal. Tidak ada penjadwalan otomatis untuk tanggal lainnya.`);
       try { await onPublished(); }
-      catch { setError("Publish berhasil tetapi refresh gagal. Klik Refresh Supabase."); }
+      catch { setError("Publish berhasil tetapi refresh gagal. Klik Muat Ulang Data."); }
     } catch (err) { setError(explainSyaikhPublishError(err, resolution.rows)); }
     finally { setBusy(false); }
   };

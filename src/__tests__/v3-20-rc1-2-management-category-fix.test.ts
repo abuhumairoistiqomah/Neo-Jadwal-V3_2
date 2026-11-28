@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {parseManagementTeacherCategoryActivity,selectManagementCategoryTeacherRows,
-  isAnalyticsPlaceholderTeacher,labelTeacherCategoryCsv,buildTeacherAnalyticsCsv,
+  isAnalyticsPlaceholderTeacher,labelTeacherCategoryCsv,buildTeacherAnalyticsCsv,calculateNonSchoolDutyTeachingSharePct,sortTeacherActivityRows,
   type ManagementTeacherAnalyticsRow} from '../domain/managementAnalytics.ts';
 
 const fixture:ManagementTeacherAnalyticsRow[] = [
@@ -44,6 +44,42 @@ test('RC1.2 dropdown changes teacher counts, day union and CSV consistently',()=
   const csv=labelTeacherCategoryCsv(buildTeacherAnalyticsCsv(personal),'PERSONAL');
   assert.match(csv,/JP Tidak Mengajar \(Urusan Pribadi\)/);
   assert.doesNotMatch(csv,/Guru  belum ditentukan/);
+});
+
+test('HF7.7 non-school-duty percentage ignores official duty, counts personal and unclassified JP, and remains independent of filter',()=>{
+  const entries=parseManagementTeacherCategoryActivity([
+    ...raw,
+    {teacher_id:'c',category:'UNCLASSIFIED',teaching_jp:3,other_jp:0,days:1},
+    {teacher_id:'c',category:'ALL',teaching_jp:3,other_jp:0,days:1},
+    {teacher_id:'onlyDuty',category:'SCHOOL_DUTY',teaching_jp:6,other_jp:0,days:1},
+    {teacher_id:'onlyDuty',category:'ALL',teaching_jp:6,other_jp:0,days:1},
+    {teacher_id:'personalOnly',category:'PERSONAL',teaching_jp:3,other_jp:0,days:1},
+    {teacher_id:'personalOnly',category:'ALL',teaching_jp:3,other_jp:0,days:1},
+  ]);
+  const teachers:ManagementTeacherAnalyticsRow[]=[...fixture,
+    {teacherId:'c',teacherName:'Guru C',effectiveTeachingJp:9} as ManagementTeacherAnalyticsRow,
+    {teacherId:'onlyDuty',teacherName:'Guru Tugas',effectiveTeachingJp:0} as ManagementTeacherAnalyticsRow,
+    {teacherId:'personalOnly',teacherName:'Guru Pribadi',effectiveTeachingJp:0} as ManagementTeacherAnalyticsRow,
+    {teacherId:'inactive',teacherName:'Guru Tanpa Aktivitas',effectiveTeachingJp:0} as ManagementTeacherAnalyticsRow,
+  ];
+  const all=selectManagementCategoryTeacherRows(teachers,entries,'ALL');
+  const duty=selectManagementCategoryTeacherRows(teachers,entries,'SCHOOL_DUTY');
+  const personal=selectManagementCategoryTeacherRows(teachers,entries,'PERSONAL');
+  // School duty only: 32 effective plus 2 school duty -> 100%, not 94.1%.
+  assert.equal(all.find(x=>x.teacherId==='dinsya')?.nonSchoolDutyTeachingSharePct,100);
+  // Mixed leave: 8 effective + 2 personal, school duty ignored -> 80%.
+  assert.equal(all.find(x=>x.teacherId==='a')?.nonSchoolDutyTeachingSharePct,80);
+  assert.equal(duty.find(x=>x.teacherId==='a')?.nonSchoolDutyTeachingSharePct,80);
+  assert.equal(personal.find(x=>x.teacherId==='a')?.nonSchoolDutyTeachingSharePct,80);
+  assert.equal(all.find(x=>x.teacherId==='c')?.nonSchoolDutyTeachingSharePct,75);
+  assert.equal(all.find(x=>x.teacherId==='onlyDuty')?.nonSchoolDutyTeachingSharePct,100);
+  assert.equal(all.find(x=>x.teacherId==='personalOnly')?.nonSchoolDutyTeachingSharePct,0);
+  assert.equal(all.find(x=>x.teacherId==='inactive')?.nonSchoolDutyTeachingSharePct,null);
+  assert.equal(calculateNonSchoolDutyTeachingSharePct(0,0,0),null);
+  const csv=buildTeacherAnalyticsCsv(all);
+  assert.match(csv,/Persentase JP Mengajar \(Non Tugas Sekolah\)/);
+  assert.ok(csv.split('\n').find(x=>x.includes('Guru Tugas'))?.includes('100.0%'));
+  assert.deepEqual(sortTeacherActivityRows(all,'nonSchoolDutyTeachingSharePct','desc').at(-1)?.teacherId,'inactive');
 });
 
 test('RC1.2 excludes only designated placeholder and rejects malformed/duplicate category payload',()=>{

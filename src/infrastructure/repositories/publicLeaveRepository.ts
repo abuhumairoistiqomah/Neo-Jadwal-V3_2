@@ -10,6 +10,8 @@ export interface PublicLeaveSubmitResult {
   taskUploadToken: string;
   taskUploadExpiresAt: string;
   taskCount: number;
+  /** JPs reclassified to FREE by the server because no active teaching exists. */
+  convertedFreePeriods?: number[];
 }
 
 export interface PublicLeaveRepository {

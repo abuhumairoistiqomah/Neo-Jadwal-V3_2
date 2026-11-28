@@ -1,3 +1,4 @@
+import type { BulkConflictMode, BulkRestrictionDraft } from "../../domain/substituteConstraintBulk";
 import { requireSupabaseClient } from "../supabase/client";
 
 export interface OperationalTeacherRow {
@@ -5,6 +6,9 @@ export interface OperationalTeacherRow {
   full_name: string;
   short_name?: string | null;
   gender?: string | null;
+  /** HF10: used only to filter the Input Massal checklist. */
+  levels_text?: string | null;
+  subject_cluster?: string | null;
   is_active: boolean;
 }
 
@@ -36,6 +40,8 @@ export interface SubstituteConstraintAdminRow {
   created_at?: string | null;
   updated_at?: string | null;
   deleted_at?: string | null;
+  /** HF10: shared by rows created in one Input Massal. */
+  batch_id?: string | null;
 }
 
 export interface SubstituteConstraintWriteInput {
@@ -128,7 +134,7 @@ export class OperationalRulesRepository {
     const client = requireSupabaseClient();
     const { data, error } = await client
       .from("teachers")
-      .select("id,full_name,short_name,gender,is_active")
+      .select("id,full_name,short_name,gender,levels_text,subject_cluster,is_active")
       .eq("is_active", true)
       .order("full_name");
     if (error) throw error;
@@ -216,6 +222,60 @@ export class OperationalRulesRepository {
       : client.from("substitute_constraints").insert(payload);
     const { error } = await query;
     if (error) throw error;
+  }
+
+  /**
+   * HF10: one transaction creates one rule per teacher. STRICT fails on any
+   * conflict, SKIP ("Lewati") leaves conflicting teachers out, OVERWRITE
+   * ("Timpa") deactivates the conflicting rules first (same cascade as the
+   * single Nonaktifkan button).
+   */
+  async bulkSaveSubstituteConstraints(
+    teacherIds: string[],
+    draft: BulkRestrictionDraft,
+    mode: BulkConflictMode,
+  ): Promise<BulkSaveResult> {
+    const { data, error } = await requireSupabaseClient().rpc("ejadwal_bulk_save_substitute_constraints_v1", {
+      p_teacher_ids: teacherIds,
+      p_rule: {
+        kind: draft.kind,
+        specificDate: draft.kind === "DATE" ? draft.specificDate || null : null,
+        dayOfWeek: draft.kind === "WEEKLY" ? draft.dayOfWeek ?? null : null,
+        validFrom: draft.kind === "WEEKLY" ? draft.validFrom || null : null,
+        validUntil: draft.kind === "WEEKLY" ? draft.validUntil || null : null,
+        periodStart: Number(draft.periodStart),
+        periodEnd: Number(draft.periodEnd),
+        reason: clean(draft.reason),
+        overrideAllowed: Boolean(draft.overrideAllowed),
+        blocksNormalTeaching: Boolean(draft.blocksNormalTeaching),
+        requiresBadal: Boolean(draft.blocksNormalTeaching && draft.requiresBadal),
+      },
+      p_conflict_mode: mode,
+      p_note: mode === "OVERWRITE" ? `Ditimpa oleh Input Massal: ${clean(draft.reason)}` : null,
+    });
+    if (error) throw new Error(explainBulkRestrictionError(error.message));
+    return {
+      batchId: data?.batch_id ? String(data.batch_id) : null,
+      created: Number(data?.created || 0),
+      skipped: Number(data?.skipped || 0),
+      overwrittenRules: Number(data?.overwritten_rules || 0),
+      coverageHidden: Number(data?.coverage_hidden || 0),
+      tasksHidden: Number(data?.tasks_hidden || 0),
+    };
+  }
+
+  /** HF10 "Nonaktifkan Semua": deactivates every active rule of one Input Massal. */
+  async deactivateSubstituteBatch(batchId: string, note: string): Promise<{ deactivated: number; coverageHidden: number; tasksHidden: number }> {
+    const { data, error } = await requireSupabaseClient().rpc("ejadwal_deactivate_substitute_batch_v1", {
+      p_batch_id: batchId,
+      p_note: note.trim(),
+    });
+    if (error) throw new Error(explainBulkRestrictionError(error.message));
+    return {
+      deactivated: Number(data?.deactivated || 0),
+      coverageHidden: Number(data?.coverage_hidden || 0),
+      tasksHidden: Number(data?.tasks_hidden || 0),
+    };
   }
 
   /** One server-side transaction revokes the rule and its OWN OFFICIAL_DUTY coverage. */
@@ -331,4 +391,28 @@ export class OperationalRulesRepository {
       throw error;
     }
   }
+}
+
+
+export interface BulkSaveResult {
+  batchId: string | null;
+  created: number;
+  skipped: number;
+  overwrittenRules: number;
+  coverageHidden: number;
+  tasksHidden: number;
+}
+
+/** Turns HF10 SQL error codes into Indonesian messages for the admin screen. */
+export function explainBulkRestrictionError(message: string): string {
+  const text = String(message || "");
+  if (text.includes("BULK_RESTRICTION_CONFLICT")) return "Ada guru yang baru saja mendapat restriksi bentrok. Tekan Periksa lagi, lalu pilih Lewati atau Timpa.";
+  if (text.includes("STAFF_REQUIRED")) return "Login ADMIN/WAKASEK diperlukan.";
+  if (text.includes("BULK_RESTRICTION_NO_TEACHERS") || text.includes("BULK_RESTRICTION_UNKNOWN_TEACHER")) return "Daftar guru tidak valid atau ada guru yang sudah tidak aktif. Muat ulang halaman lalu coba lagi.";
+  if (text.includes("INVALID_PERIOD_RANGE")) return "Rentang JP tidak valid.";
+  if (text.includes("RESTRICTION_DATE_REQUIRED")) return "Tanggal wajib diisi.";
+  if (text.includes("RESTRICTION_REASON_REQUIRED")) return "Alasan / Kegiatan wajib diisi.";
+  if (text.includes("RESTRICTION_CHANGE_REASON_REQUIRED")) return "Alasan penonaktifan wajib diisi.";
+  if (text.includes("function") && text.includes("does not exist")) return "Fitur Input Massal belum aktif di database. Jalankan migration HF10 terlebih dahulu.";
+  return `Gagal menyimpan restriksi massal: ${text}`;
 }

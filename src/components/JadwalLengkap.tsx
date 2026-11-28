@@ -422,6 +422,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                           const displayKelas = uniqueKelas.join(" & ");
                           const firstItem = items[0];
                           const annotations = getTeacherWeekSlotAnnotations(items, scheduleMode);
+                          const isCalendarHolidaySlot = scheduleMode === "EFFECTIVE" && items.some((item) => (item as TeacherWeekRow).weekStatus === "KALENDER");
 
                           let cellClasses = "";
                           let badge = null;
@@ -498,10 +499,24 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                               className={`p-3 border-r border-slate-200 last:border-0 text-center transition-all cursor-pointer hover:bg-slate-100/90 hover:scale-[1.01] hover:shadow-xs active:scale-95 ${cellClasses}`}
                               title="Klik untuk detail pelajaran & pengampu"
                             >
-                              <div data-teacher-export-subject="true" data-export-expand-text="true" className="font-extrabold text-xs sm:text-sm leading-tight">{displayMapel}</div>
-                              {annotations.statusLabels.map((status) => <div key={status} className="mt-1 text-[9px] font-black uppercase break-words">{status}</div>)}
-                              {annotations.operationalDetails.map((detail) => <div key={detail} className="text-[9px] leading-tight mt-1 break-words">{detail}</div>)}
-                              {annotations.specialNotes.map((note) => <div key={note} className="text-[9px] leading-tight mt-1 break-words">Keterangan Khusus: {note}</div>)}
+                              <div
+                                data-teacher-export-subject="true"
+                                data-export-expand-text="true"
+                                className={isCalendarHolidaySlot ? "text-[10px] sm:text-xs leading-tight font-medium opacity-90" : "font-extrabold text-xs sm:text-sm leading-tight"}
+                              >
+                                {displayMapel}
+                              </div>
+                              {annotations.statusLabels.map((status) => (
+                                <div key={status} className={isCalendarHolidaySlot ? "mt-1 text-[10px] font-black uppercase tracking-wide break-words" : "mt-1 text-[9px] font-black uppercase break-words"}>
+                                  {status}
+                                </div>
+                              ))}
+                              {annotations.operationalDetails.map((detail) => (
+                                <div key={detail} className={isCalendarHolidaySlot ? "text-xs sm:text-sm font-extrabold leading-tight mt-1 break-words" : "text-[9px] leading-tight mt-1 break-words"}>
+                                  {detail}
+                                </div>
+                              ))}
+                              {!isCalendarHolidaySlot && annotations.specialNotes.map((note) => <div key={note} className="text-[9px] leading-tight mt-1 break-words">Keterangan Khusus: {note}</div>)}
                               <div data-teacher-export-class="true" data-export-expand-text="true" className="text-xs font-bold mt-1 opacity-90">Kelas {displayKelas}</div>
                               <div className="text-[10px] mt-0.5 opacity-75">
                                 {(() => {
@@ -625,6 +640,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                             const displayKelas = uniqueKelas.join(" & ");
                             const firstItem = items[0];
                             const annotations = getTeacherWeekSlotAnnotations(items, scheduleMode);
+                          const isCalendarHolidaySlot = scheduleMode === "EFFECTIVE" && items.some((item) => (item as TeacherWeekRow).weekStatus === "KALENDER");
 
                             let bgClasses = "";
                             let badge = null;
@@ -717,16 +733,14 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                                       return firstItem.mulai && firstItem.selesai ? `${firstItem.mulai} - ${firstItem.selesai}` : JAM_TIME_MAP[jam];
                                     })()}
                                   </span>
-                                  <h4 className="font-bold text-sm mt-1 break-words">{displayMapel}</h4>
-                                  {/* Same operational facts as the desktop grid: do not hide
-                                      supervisory notes or dated assignment reasons on mobile. */}
+                                  <h4 className={isCalendarHolidaySlot ? "text-xs font-medium mt-1 break-words opacity-90" : "font-bold text-sm mt-1 break-words"}>{displayMapel}</h4>
                                   {annotations.statusLabels.map((status) => (
-                                    <div key={status} className="mt-1 text-[10px] font-extrabold uppercase leading-snug break-words">{status}</div>
+                                    <div key={status} className={isCalendarHolidaySlot ? "mt-1 text-xs font-black uppercase tracking-wide leading-snug break-words" : "mt-1 text-[10px] font-extrabold uppercase leading-snug break-words"}>{status}</div>
                                   ))}
                                   {annotations.operationalDetails.map((detail) => (
-                                    <p key={detail} className="mt-1 text-xs font-medium leading-relaxed whitespace-normal break-words">{detail}</p>
+                                    <p key={detail} className={isCalendarHolidaySlot ? "mt-1 text-sm font-extrabold leading-snug whitespace-normal break-words" : "mt-1 text-xs font-medium leading-relaxed whitespace-normal break-words"}>{detail}</p>
                                   ))}
-                                  {annotations.specialNotes.map((note) => (
+                                  {!isCalendarHolidaySlot && annotations.specialNotes.map((note) => (
                                     <p key={note} className="mt-1 text-xs leading-relaxed whitespace-normal break-words">Keterangan Khusus: {note}</p>
                                   ))}
                                   <div className="mt-1">{badge}</div>

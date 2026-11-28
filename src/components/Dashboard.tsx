@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { DashboardTeacherSearch } from "./ui/DashboardTeacherSearch";
 import { isGrade1Or2 } from "../domain/class";
+import { resolveDashboardClassTime } from "../domain/schedule/dashboardClassTime";
 import { 
   Teacher, ScheduleItem, LogIzinItem, ActivePage, JadwalInsidentalItem, MasterRuanganItem, KalenderAkademikItem,
   isSameDay, checkIsITBA, isITBACoreSubject, isClassMatch, checkIsNative, isAlQuranOrTahsin,
@@ -19,7 +20,7 @@ import type { SubstituteConstraint } from "../domain/substituteAvailability";
 import { buildDashboardEffectiveDay, dashboardAvailableTeamTeachingPeers, getDashboardClassSlotItems, selectOperationalTeacherSchedules, type DashboardEffectiveItem } from "../domain/schedule/dashboardEffectiveDay";
 import { 
   Search, Calendar, CalendarDays, BookOpen, Clock, Users, UserPlus, GraduationCap,
-  History, BarChart2, Shield, User, ChevronRight, X, Table, ChevronDown, Bell, Eye, EyeOff, AlertTriangle, ClipboardCheck, Pencil 
+  History, BarChart2, User, ChevronRight, X, Table, ChevronDown, Bell, Eye, EyeOff, AlertTriangle, ClipboardCheck, Pencil 
 } from "lucide-react";
 import { getSchoolTodayISO } from "../domain/date";
 import { EducationReminder } from "./EducationReminder";
@@ -1689,24 +1690,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {/* Timetable List */}
               <div className="relative border-l border-blue-100 pl-6 ml-3 space-y-6">
                 {classTimetable.map((period) => {
-                  const isMonToThu = ["Senin", "Selasa", "Rabu", "Kamis"].includes(selectedDay);
-                  const hasG12 = isGrade1Or2(selectedClass);
-
-                  const matchingScheduleForTime = schedules.find(
-                    s => isSameDay(s.hari, selectedDay) && 
-                         s.jam_ke === period.jam_ke && 
-                         isGrade1Or2(s.kelas) === hasG12 &&
-                         s.mulai && s.selesai
-                  );
-                  const dbTime = matchingScheduleForTime ? `${matchingScheduleForTime.mulai} - ${matchingScheduleForTime.selesai}` : null;
-
-                  const datedSlot = period.items.find(item => item.mulai && item.selesai && "source" in item && item.source !== "MASTER");
-                  const datedTime = datedSlot ? `${datedSlot.mulai} - ${datedSlot.selesai}` : null;
-                  const timeLabel = datedTime || ((isMonToThu && period.jam_ke === 6)
-                    ? (hasG12 ? "14:00 - 14:20" : "14:00 - 15:00")
-                    : dbTime 
-                      ? dbTime
-                      : JAM_TIME_MAP[period.jam_ke]);
+                  // Read the clock of THIS class's effective slot (dated override
+                  // first), not the first matching JP from an unrelated class.
+                  const timeLabel = resolveDashboardClassTime({
+                    className: selectedClass,
+                    day: selectedDay,
+                    period: period.jam_ke,
+                    effectiveItems: period.items,
+                    schedules,
+                  });
 
                   if (period.isEmpty) {
                     return (
@@ -2220,15 +2212,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 <ChevronRight className="absolute right-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-300 group-hover:text-blue-600 group-hover:translate-x-1 transition-all" />
               </button>
             </>
-          ) : (
-            <div className="border border-dashed border-slate-200 rounded-2xl p-5 flex flex-col justify-center items-center text-center bg-slate-50 sm:col-span-2 lg:col-span-3">
-              <Shield className="w-8 h-8 text-slate-300 mb-2" />
-              <h4 className="font-bold text-slate-700 text-sm">Akses Fitur Khusus Admin Terkunci</h4>
-              <p className="text-xs text-slate-400 mt-1 max-w-sm">
-                Fitur tambahan (Jam Kosong Semua Guru, Rekomendasi Pintar Inval, Log Izin & Analytics) hanya dapat diakses oleh Admin. Aktifkan mode Admin lewat navigasi atas atau ketik URL tersembunyi.
-              </p>
-            </div>
-          )}
+          ) : null}
 
         </div>
       </div>

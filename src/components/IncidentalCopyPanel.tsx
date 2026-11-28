@@ -90,7 +90,7 @@ export const IncidentalCopyPanel: React.FC<Props> = ({ schedules, incidentals, l
         onCopied(response.incidentalIds);
         setResult(`${response.copied} slot tersimpan. Hasil salinan sekarang ditampilkan di Daftar Jadwal Insidental; klik Edit untuk mengubah guru/mapel tiap kelas.`);
       } catch (refreshError) {
-        setResult(`${response.copied} slot sudah tersimpan di Supabase, tetapi refresh layar gagal. Klik Refresh Supabase untuk melihatnya.`);
+        setResult(`${response.copied} slot sudah tersimpan di Supabase, tetapi refresh layar gagal. Klik Muat Ulang Data untuk melihatnya.`);
       }
     } catch (cause) { setError(formatOperationalError(cause)); }
     finally { setBusy(false); }

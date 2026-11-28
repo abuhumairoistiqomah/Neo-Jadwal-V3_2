@@ -65,18 +65,19 @@ test('V3.18 all headings sortable ASC/DESC, missing percentages are always last'
   assert.equal(raw[0].teacherId,'a','input row order must remain untouched');
 });
 
-test('V3.18 CSV exports only six operational metrics plus teacher', () => {
+test('V3.18 CSV exports the historical operational metrics plus non-school-duty teaching percentage', () => {
   const rows: ManagementTeacherAnalyticsRow[] = [{teacherId:'a',teacherName:'Guru "A"',
     effectiveTeachingJp:3,totalLeaveJp:1,effectiveTeachingDays:2,totalLeaveDays:1,
-    teachingSharePct:75,leaveSharePct:25}] as ManagementTeacherAnalyticsRow[];
+    teachingSharePct:75,nonSchoolDutyTeachingSharePct:100,leaveSharePct:25}] as ManagementTeacherAnalyticsRow[];
   const csv = buildTeacherAnalyticsCsv(rows);
   assert.match(csv,/"Total JP Mengajar Efektif"/);
   assert.match(csv,/"Total Hari Izin"/);
   assert.match(csv,/"Persentase JP Izin"/);
   assert.match(csv,/"Guru ""A"""/);
-  assert.match(csv,/"75.0%","25.0%"/);
+  assert.match(csv,/"75.0%","100.0%","25.0%"/);
   assert.doesNotMatch(csv,/JP Reguler\/Minggu|JP Menjadi Badal/);
-  assert.equal(csv.split('\n')[0].split(',').length,7);
+  assert.equal(csv.split('\n')[0].split(',').length,8);
+  assert.match(csv, /Persentase JP Mengajar \(Non Tugas Sekolah\)/);
 });
 
 test('V3.18 deployment keeps prior analytics endpoint and protects new RPC', () => {

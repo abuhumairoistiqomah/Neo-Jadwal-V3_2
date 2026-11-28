@@ -3,7 +3,7 @@ import { ArrowLeft, CheckCircle2, Clock3, KeyRound, Link2, MessageCircle, Paperc
 import type { LogIzinItem, Teacher } from "../domain/models";
 import { syncTaskResourcesWithText } from "../domain/taskResources";
 import { isTaskRecoveryDateActive } from "../domain/date";
-import { findStoredTaskAccess, saveStoredTaskAccess, type StoredTaskAccess } from "../domain/taskRecovery";
+import { findStoredTaskAccess, groupPendingTasksByDay, nextPendingTaskOnSameDay, saveStoredTaskAccess, type StoredTaskAccess } from "../domain/taskRecovery";
 import { uploadPublicLeaveTaskFile } from "../infrastructure/drive/publicLeaveTaskDriveBridge";
 import { getCurrentUserContext } from "../infrastructure/auth/supabaseAuthRepository";
 import { PublicLateTaskRepository } from "../infrastructure/repositories/publicLateTaskRepository";
@@ -94,6 +94,9 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
 
   const active = missingSessions.find((item) => item.key === activeKey) || null;
   const visibleSessions = missingSessions.filter((item) => !completedKeys.has(item.key));
+  // Preserve the full session shape (class, subject and substitute contact) after grouping.
+  const dailyGroups = groupPendingTasksByDay<MissingTaskSession>(visibleSessions);
+  const activeDay = dailyGroups.find((group) => group.date === active?.tanggal) || null;
   useEffect(() => {
     let disposed=false;
     void getCurrentUserContext().then(user=>{
@@ -150,7 +153,14 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
     setError("");
     setMessage("");
     const stored = findStoredTaskAccess(session.guru_izin, session.tanggal);
-    setAccess(isAdminAuthenticated ? null : stored);
+    // Switching JP on the same date must never discard an already-unlocked day.
+    setAccess((current) => {
+      if (isAdminAuthenticated) return null;
+      if (current && current.scheduleDate === session.tanggal
+        && norm(current.teacherName) === norm(session.guru_izin)
+        && (!current.expiresAt || new Date(current.expiresAt).getTime() > Date.now())) return current;
+      return stored;
+    });
     setTaskPassword("");
   };
 
@@ -165,7 +175,7 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
       });
       const next:StoredTaskAccess={...recovered};
       saveStoredTaskAccess(next);setAccess(next);
-      setTaskPassword('');setMessage('Akses tugas terbuka. Silakan isi tugas atau upload file.');
+      setTaskPassword('');setMessage(`Akses tanggal ${formatDate(active.tanggal)} terbuka untuk semua JP dalam pengajuan ini. Silakan isi tugas satu per satu.`);
     }catch(err){setError(err instanceof Error?err.message:String(err));}
     finally{setBusy(false);}
   };
@@ -211,11 +221,15 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
         period: active.jam_ke,
         taskText: taskText || "Tugas/material telah dikirim guru pengampu.",
       });
+      const nextSession = nextPendingTaskOnSameDay(visibleSessions, active);
       setCompletedKeys((current) => new Set([...current, active.key]));
-      setMessage(`Tugas JP ${active.jam_ke} berhasil dilengkapi dan langsung diteruskan ke data badal.`);
+      setMessage(nextSession
+        ? `Tugas JP ${active.jam_ke} tersimpan. Lanjut otomatis ke JP ${nextSession.jam_ke} tanpa memasukkan password lagi.`
+        : `Semua tugas yang tertunda pada ${formatDate(active.tanggal)} sudah dikirim. Tidak perlu memasukkan password lagi untuk JP yang selesai.`);
       setDescription("");
       setFiles([]);
-      setActiveKey("");
+      // Keep the date-scoped access token; it can be used for the remaining JP.
+      setActiveKey(nextSession?.key || "");
     } catch (err) {
       const cause=err instanceof Error?err.message:String(err);
       if(cause.includes('PUBLIC_TASK_UPLOAD_NOT_AUTHORIZED')){
@@ -236,9 +250,9 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
           <ArrowLeft className="w-5 h-5" />
         </button>
         <div>
-          <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-violet-700">V3.12.5 Task Recovery</div>
+          <div className="text-xs font-extrabold uppercase tracking-[0.14em] text-violet-700"><T>{"Lengkapi Tugas Badal"}</T></div>
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">Lengkapi Tugas Badal</h2>
-          <p className="text-sm text-slate-500 mt-1 max-w-2xl">Menu ini hanya dipakai ketika badal sudah tercatat tetapi tugas dari guru pengampu masih kosong.</p>
+          <p className="text-sm text-slate-500 mt-1 max-w-2xl">Satu kali masukkan Password Tugas untuk membuka semua JP yang perlu dilengkapi pada tanggal izin yang sama. Isi materi setiap JP secara terpisah; setelah dikirim, sistem melanjutkan ke JP berikutnya.</p>
         </div>
       </div>
 
@@ -249,7 +263,7 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
         <label className="text-xs font-black uppercase tracking-wide text-slate-500"><T>{"Nama Guru"}</T></label>
         <div className="relative mt-2">
           <UserRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <select value={selectedTeacher} onChange={(e) => { setSelectedTeacher(e.target.value); setActiveKey(""); setAccess(null); }} className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-3 text-sm font-semibold">
+          <select value={selectedTeacher} onChange={(e) => { setSelectedTeacher(e.target.value); setActiveKey(""); setAccess(null); setTaskPassword(""); setCompletedKeys(new Set()); }} className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-3 text-sm font-semibold">
             <option value="">Pilih guru...</option>
             {sortedTeachers.map((teacher) => <option key={teacher.id || teacher.nama} value={teacher.nama}>{teacher.nama}</option>)}
           </select>
@@ -267,23 +281,28 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
       ) : (
         <div className="grid lg:grid-cols-[0.9fr_1.1fr] gap-5 items-start">
           <section className="rounded-3xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
-            <div className="font-black text-amber-950 flex items-center gap-2"><Clock3 className="w-5 h-5" /> {visibleSessions.length} tugas belum lengkap</div>
-            {visibleSessions.map((session) => (
-              <div key={session.key} className={`w-full rounded-2xl border p-4 transition-colors ${activeKey === session.key ? "border-violet-400 bg-violet-50" : "border-amber-200 bg-white hover:border-amber-300"}`}>
-                <button type="button" onClick={() => selectSession(session)} className="w-full text-left">
-                  <div className="flex items-center justify-between gap-2"><span className="font-black text-sm">{formatDate(session.tanggal)} • JP {session.jam_ke}</span><span className="text-[10px] font-black bg-amber-100 text-amber-800 px-2 py-1 rounded">BELUM ADA TUGAS</span></div>
-                  <div className="font-bold text-slate-800 mt-2">{session.mapel}</div>
-                  <div className="text-xs text-slate-500 mt-0.5">{session.kelas}</div>
-                  <div className="text-xs text-slate-600 mt-2">Badal: <strong>{session.guru_pengganti}</strong></div>
+            <div className="font-black text-amber-950 flex items-center gap-2"><Clock3 className="w-5 h-5" /> {visibleSessions.length} JP belum lengkap • {dailyGroups.length} tanggal</div>
+            {dailyGroups.map((day) => (
+              <div key={day.date} className="rounded-2xl border border-amber-200 bg-white p-3 space-y-2">
+                <button type="button" onClick={() => selectSession(day.sessions[0])}
+                  className="w-full flex items-center justify-between gap-2 text-left">
+                  <span className="font-black text-sm text-slate-900">{formatDate(day.date)}</span>
+                  <span className="rounded-lg bg-violet-100 text-violet-900 px-2 py-1 text-[11px] font-bold">{day.sessions.length} JP • 1× buka akses</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => openSubstituteWhatsapp(session)}
-                  className="mt-3 w-full rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-black text-emerald-700 flex items-center justify-center gap-2"
-                  title={`Hubungi ${session.guru_pengganti} melalui WhatsApp`}
-                >
-                  <MessageCircle className="w-4 h-4" /> Hubungi Guru Badal
-                </button>
+                {day.sessions.map((session) => (
+                  <div key={session.key} className={`rounded-xl border p-3 transition-colors ${activeKey === session.key ? "border-violet-400 bg-violet-50" : "border-slate-200 bg-slate-50 hover:border-violet-200"}`}>
+                    <button type="button" onClick={() => selectSession(session)} className="w-full text-left">
+                      <div className="flex items-center justify-between gap-2"><span className="font-black text-sm">JP {session.jam_ke} • {session.mapel}</span><span className="text-[10px] font-black text-amber-800">BELUM ADA TUGAS</span></div>
+                      <div className="text-xs text-slate-500 mt-1">{session.kelas}</div>
+                      <div className="text-xs text-slate-600 mt-1">Badal: <strong>{session.guru_pengganti}</strong></div>
+                    </button>
+                    <button type="button" onClick={() => openSubstituteWhatsapp(session)}
+                      className="mt-2 w-full rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 text-xs font-black text-emerald-700 flex items-center justify-center gap-2"
+                      title={`Hubungi ${session.guru_pengganti} melalui WhatsApp`}>
+                      <MessageCircle className="w-4 h-4" /> Hubungi Guru Badal
+                    </button>
+                  </div>
+                ))}
               </div>
             ))}
           </section>
@@ -296,6 +315,9 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
                 <div>
                   <div className="font-black text-lg text-slate-900"><T>{"JP"}</T> {active.jam_ke} • {active.mapel}</div>
                   <div className="text-sm text-slate-500">{active.kelas} • {formatDate(active.tanggal)}</div>
+                  <div className="mt-2 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-800">
+                    Akses harian: {access ? 'Terbuka untuk JP lain pada tanggal ini' : `Buka sekali untuk ${activeDay?.sessions.length || 1} JP tanggal ini`}. Tugas setiap JP tetap disimpan secara terpisah.
+                  </div>
                 </div>
 
                 {!access ? (
@@ -305,7 +327,7 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
                       <p className="text-xs text-violet-700">Admin yang sudah login membuka akses otomatis. Tidak perlu memasukkan password.</p>
                     ) : (
                       <>
-                        <p className="text-xs text-violet-700">Masukkan Password Tugas yang diberikan admin untuk pengajuan ini.</p>
+                        <p className="text-xs text-violet-700">Masukkan sekali untuk semua JP pada {formatDate(active.tanggal)} yang termasuk pengajuan izin ini. Tidak perlu ulangi password setiap pindah JP.</p>
                         <input type="password" autoComplete="off" value={taskPassword} onChange={e=>setTaskPassword(e.target.value.toUpperCase().replace(/[^A-Z]/g,'').slice(0,24))} placeholder="Password Tugas" aria-label="Password Tugas" className="w-full rounded-xl border border-violet-200 bg-white px-3 py-2.5 text-sm font-mono" />
                         <button disabled={busy} onClick={() => void recoverAccess()} className="w-full rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-black text-sm py-2.5 disabled:opacity-50">{busy ? "Memeriksa..." : "Buka Akses Tugas"}</button>
                       </>

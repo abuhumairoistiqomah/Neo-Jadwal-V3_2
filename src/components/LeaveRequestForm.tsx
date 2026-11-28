@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { SearchableSelect } from "./ui/SearchableSelect";
 import {
   ShieldCheck as ShieldCheckIcon,
   ArrowLeft,
@@ -7,7 +8,6 @@ import {
   ClipboardCheck,
   Clock3,
   Send,
-  UserRound,
   AlertTriangle,
   Paperclip,
   UploadCloud,
@@ -33,6 +33,7 @@ import { saveStoredTaskAccess } from "../domain/taskRecovery";
 import { uploadPublicLeaveTaskFile, type PublicLeaveTaskUploadResult } from "../infrastructure/drive/publicLeaveTaskDriveBridge";
 import { SupabasePublicLeaveRepository, submitStaffLeaveRequest, type ExistingLeaveFreeCorrection, type PendingManagementEvidence } from "../infrastructure/repositories/supabasePublicLeaveRepository";
 import type { PublicLeaveSubmitResult } from "../infrastructure/repositories/publicLeaveRepository";
+import { buildManagementLeavePermissionMessage } from "../domain/whatsappTemplates";
 import { isSupabaseConfigured } from "../infrastructure/supabase/client";
 import { SupabasePublicScheduleRepository } from "../infrastructure/repositories/supabasePublicScheduleRepository";
 import { evidenceExtension } from "../domain/managementLeaveEvidence";
@@ -40,6 +41,18 @@ import { getCurrentUserContext } from "../infrastructure/auth/supabaseAuthReposi
 
 import { T, useLanguage } from '../i18n/LanguageProvider';
 import { localeIntl } from '../i18n/translations';
+
+/** HF9: user-facing wording for stored leave statuses (stored values stay unchanged). */
+function leaveStatusLabel(status: string): string {
+  switch (String(status || '').toUpperCase()) {
+    case 'SUBMITTED': return 'Menunggu persetujuan';
+    case 'APPROVED': return 'Disetujui';
+    case 'REJECTED': return 'Ditolak';
+    case 'CANCELLED': return 'Dibatalkan';
+    case 'DRAFT': return 'Belum terkirim';
+    default: return String(status || '-');
+  }
+}
 
 interface LeaveRequestFormProps {
   teachers: Teacher[];
@@ -120,7 +133,9 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   const [scheduleError, setScheduleError] = useState("");
   const [scheduleRefresh, setScheduleRefresh] = useState(0);
   const [scheduleChanged, setScheduleChanged] = useState(false);
-  const lastScheduleFingerprint = useRef("");
+  // HF9: per-slot fingerprints so a schedule change only clears the JP that changed.
+  const lastSlotSignatures = useRef<Map<string, { period: number; sig: string }>>(new Map());
+  const [changedPeriods, setChangedPeriods] = useState<number[]>([]);
   const [taskTextByPeriod, setTaskTextByPeriod] = useState<Record<number, string>>({});
   const [uploadedByPeriod, setUploadedByPeriod] = useState<Record<number, PublicLeaveTaskUploadResult[]>>({});
   const [pendingFilesByPeriod, setPendingFilesByPeriod] = useState<Record<number, File[]>>({});
@@ -145,6 +160,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     slotCount: number;
     teachingSlotCount: number;
     freePeriodCount: number;
+    convertedFreePeriods: number[];
     taskUploadToken: string;
     taskUploadExpiresAt: string;
     scheduleDate: string;
@@ -217,25 +233,42 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
 
   useEffect(() => {
     // Explicit choices on a different date or for a different teacher are unsafe.
-    lastScheduleFingerprint.current = "";
+    lastSlotSignatures.current = new Map();
     setScheduleChanged(false);
+    setChangedPeriods([]);
     setExplicitSelectedKeys(new Set());
     setTaskTextByPeriod({});
   }, [teacherName, scheduleDate]);
 
   useEffect(() => {
     if (!freshSchedule) return;
-    const signature = JSON.stringify(availableSlots.map(slot => [slot.key,slot.classCode,slot.subject,
-      slot.periodType,slot.source,...slot.assignments.map(a => `${a.classCode}:${a.subject}:${a.source}`)]));
-    if (lastScheduleFingerprint.current && lastScheduleFingerprint.current !== signature) {
+    const next = new Map<string, { period: number; sig: string }>(availableSlots.map((slot): [string, { period: number; sig: string }] => [slot.key, {
+      period: slot.period,
+      sig: JSON.stringify([slot.classCode, slot.subject, slot.periodType, slot.source,
+        ...slot.assignments.map(a => `${a.classCode}:${a.subject}:${a.source}`)]),
+    }]));
+    const previous = lastSlotSignatures.current;
+    if (previous.size > 0) {
       // A date/teacher is unchanged but the authoritative assignments changed.
-      // Never carry tasks for an old class or subject into a new one.
-      setExplicitSelectedKeys(new Set());
-      setTaskTextByPeriod({});
-      setPendingFilesByPeriod({});
-      setScheduleChanged(true);
+      // Never carry tasks for an old class or subject into a new one, but keep
+      // what the teacher already typed for JP that did not change (HF9).
+      const changedKeys = new Set<string>();
+      const changed = new Set<number>();
+      for (const [key, old] of previous) {
+        const now = next.get(key);
+        if (!now || now.sig !== old.sig) { changedKeys.add(key); changed.add(old.period); }
+      }
+      if (changedKeys.size > 0) {
+        const keepUnchanged = <V,>(current: Record<number, V>): Record<number, V> =>
+          Object.fromEntries(Object.entries(current).filter(([period]) => !changed.has(Number(period)))) as Record<number, V>;
+        setExplicitSelectedKeys((current) => new Set([...current].filter((key) => !changedKeys.has(key) && next.has(key))));
+        setTaskTextByPeriod(keepUnchanged);
+        setPendingFilesByPeriod(keepUnchanged);
+        setChangedPeriods([...changed].sort((a, b) => a - b));
+        setScheduleChanged(true);
+      }
     }
-    lastScheduleFingerprint.current = signature;
+    lastSlotSignatures.current = next;
   }, [availableSlots, freshSchedule]);
 
   const toggleSlot = (key: string) => {
@@ -311,10 +344,12 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     });
     // Existing teacher-owned learning task uploads remain separate from
     // the private management authorization screenshot.
+    const converted = new Set(draft.convertedFreePeriods || []);
     const autoUploaded: Record<number, PublicLeaveTaskUploadResult[]> = {};
     const uploadFailures: string[] = [];
     for (const [periodKey, files] of Object.entries(pendingFilesByPeriod) as Array<[string, File[]]>) {
       const period = Number(periodKey);
+      if (converted.has(period)) continue; // FREE periods have no teaching task/coverage.
       for (const taskFile of files || []) {
         try {
           const uploaded = await uploadPublicLeaveTaskFile({
@@ -341,11 +376,12 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
       slotCount: draft.slotCount,
       teachingSlotCount: draft.teachingSlotCount,
       freePeriodCount: draft.freePeriodCount,
+      convertedFreePeriods: [...converted].sort((a,b)=>a-b),
       taskUploadToken: draft.taskUploadToken,
       taskUploadExpiresAt: draft.taskUploadExpiresAt,
       scheduleDate,
       teachingPeriods: selectedSlots
-        .filter((slot) => slot.periodType === "TEACHING" && slot.period > 0)
+        .filter((slot) => slot.periodType === "TEACHING" && slot.period > 0 && !converted.has(slot.period))
         .map((slot) => ({ period: slot.period, classCode: slot.classCode, subject: slot.subject })),
     });
     setEvidenceFile(null);
@@ -411,7 +447,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
         await finishSubmittedRequest(submitted);
         if (submitted.status === "APPROVED") {
           try { await onChanged?.(); }
-          catch { setUploadError("Izin berhasil disetujui, tetapi refresh jadwal gagal. Klik Refresh Supabase untuk memuat penugasan terbaru."); }
+          catch { setUploadError("Izin berhasil disetujui, tetapi refresh jadwal gagal. Klik Muat Ulang Data untuk memuat penugasan terbaru."); }
         }
       } else {
         if (!evidenceFile) throw new Error("Bukti izin diperlukan.");
@@ -500,11 +536,11 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
         </button>
         <div>
           <div className="flex items-center gap-2 text-emerald-700 text-xs font-extrabold uppercase tracking-[0.14em]">
-            <ClipboardCheck className="w-4 h-4" /> V3.12.5 Teacher-Owned Leave & Task
+            <ClipboardCheck className="w-4 h-4" /> <T>{"Perizinan Guru"}</T>
           </div>
           <h2 className="text-2xl sm:text-3xl font-black text-slate-900 mt-1"><T>{"Ajukan Izin Mengajar"}</T></h2>
           <p className="text-sm text-slate-500 mt-1 max-w-2xl">
-            Tidak perlu login. Ketidakhadiran dimulai dari JP-0 Homeroom Session. JP mengajar menghasilkan badal; JP free tetap dicatat hanya untuk statistik kehadiran.
+            Tidak perlu login. Izin tetap dapat diajukan pada hari kerja meski seluruh JP kosong atau pembelajaran dialihkan karena kegiatan sekolah. JP mengajar membutuhkan badal; JP FREE dicatat sebagai ketidakhadiran tanpa membuat badal.
           </p>
         </div>
       </div>
@@ -522,12 +558,13 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
             <CheckCircle2 className="w-8 h-8" />
           </div>
           <h3 className="text-xl font-black text-slate-900 mt-4"><T>{"Pengajuan berhasil dikirim"}</T></h3>
-          <p className="text-sm text-slate-500 mt-1">Status: <strong>{success.status}</strong> {success.status==='APPROVED'?'— Disetujui langsung oleh akun staf terverifikasi.':'— Menunggu pemeriksaan Wakakur.'}</p>
+          <p className="text-sm text-slate-500 mt-1">Status: <strong>{leaveStatusLabel(success.status)}</strong> {success.status==='APPROVED'?'— disetujui langsung oleh akun staf terverifikasi.':'— Wakakur akan memeriksa pengajuan ini.'}</p>
           <div className="mt-5 inline-flex flex-col items-center rounded-2xl border border-slate-200 bg-slate-50 px-6 py-4">
             <span className="text-[11px] uppercase tracking-widest font-bold text-slate-400"><T>{"Kode Pengajuan"}</T></span>
             <strong className="font-mono text-xl text-slate-900 mt-1 select-all">{success.requestCode}</strong>
             <span className="text-xs text-slate-500 mt-2">{success.slotCount} <T>{"JP ketidakhadiran tercatat"}</T></span>
             <span className="text-[11px] text-slate-400 mt-1">{success.teachingSlotCount} <T>{"kelas butuh coverage •"}</T> {success.freePeriodCount} <T>{"JP free"}</T></span>
+            {success.convertedFreePeriods.length > 0 && <span className="text-[11px] font-semibold text-emerald-800 mt-2">JP {success.convertedFreePeriods.join(", ")} dikoreksi menjadi FREE karena tidak ada pengajaran aktif. Izin tetap tercatat tanpa badal fiktif.</span>}
           </div>
           {success.status !== "APPROVED" && success.teachingPeriods.length > 0 && (
             <div className="mt-6 text-left rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 sm:p-5">
@@ -577,22 +614,19 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5">
             <div>
               <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500"><T>{"Nama Guru"}</T></label>
-              <div className="relative mt-2">
-                <UserRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
-                <select
+              <div className="mt-2">
+                {/* HF9: ~90 names — searchable instead of a long native select. */}
+                <SearchableSelect
                   value={teacherName}
-                  onChange={(event) => {
+                  onChange={(next) => {
                     setTeacherTouched(true);
-                    setTeacherName(event.target.value);
+                    setTeacherName(next);
                     setError("");
                   }}
-                  className="w-full appearance-none rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 py-3 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-200 focus:border-emerald-400"
-                >
-                  <option value="">{t("Pilih nama guru...")}</option>
-                  {sortedTeachers.map((teacher) => (
-                    <option key={teacher.id || teacher.nama} value={teacher.nama}>{teacher.nama}</option>
-                  ))}
-                </select>
+                  placeholder={t("Cari nama guru...")}
+                  maxResults={120}
+                  options={sortedTeachers.map((teacher) => ({ value: teacher.nama, label: teacher.nama }))}
+                />
               </div>
               <p className="text-[11px] text-slate-400 mt-1.5">
                 <T>{"Mengganti nama di sini tidak mengubah guru terakhir yang sedang dilihat pada E-Jadwal."}</T>
@@ -688,13 +722,16 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               </div>
               <p className="text-xs text-amber-900"><T>{"Upload screenshot WhatsApp dari manajemen yang menyatakan izin diberikan. JPG, PNG, atau WEBP (maksimal 5 MB). Bukti disimpan privat dan hanya petugas berwenang yang dapat melihatnya."}</T></p>
               <a
-                href="https://wa.me/6281325245959?text=Assalamu%27alaikum%2C%20saya%20ingin%20meminta%20persetujuan%20izin%20kepada%20manajemen."
+                href={`https://wa.me/6281325245959?text=${encodeURIComponent(buildManagementLeavePermissionMessage({
+                  reason, detail, scheduleDate, requestType,
+                  selectedPeriods: selectedSlots.map((slot) => slot.period),
+                }))}`}
                 target="_blank" rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100"
               >
                 <MessageCircle className="h-4 w-4"/> <T>{"Hubungi Manajemen via WA"}</T>
               </a>
-              <p className="text-[11px] text-amber-900"><T>{"Nomor manajemen: +62 813-2524-5959. Dapatkan persetujuan terlebih dahulu, lalu unggah screenshot-nya di bawah."}</T></p>
+              <p className="text-[11px] text-amber-900"><T>{"Pesan WA memuat rincian alasan dan lama izin dari form. Lengkapi atau koreksi pesan sebelum dikirim, lalu unggah screenshot persetujuannya."}</T></p>
               <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-amber-300 text-sm font-bold text-amber-900 cursor-pointer hover:bg-amber-100">
                 <UploadCloud className="w-4 h-4" /> {t(evidenceFile ? "Ganti Bukti Izin" : "Pilih Screenshot Persetujuan")}
                 <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only"
@@ -782,7 +819,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden lg:sticky lg:top-4">
             <div className="px-5 py-4 bg-slate-900 text-white">
               <div className="flex items-center gap-2 font-black"><Clock3 className="w-5 h-5 text-emerald-300" /> <T>{"JP Ketidakhadiran"}</T></div>
-              <div className="text-xs text-slate-300 mt-1"><T>{"JP-0 Homeroom wajib digantikan bila wali/pendamping kelas tidak hadir. JP mengajar menghasilkan badal; JP free hanya dicatat untuk statistik."}</T></div>
+              <div className="text-xs text-slate-300 mt-1"><T>{"JP-0 Homeroom digantikan hanya bila tugasnya aktif. Guru boleh mengajukan izin meski semua JP FREE; JP FREE tidak membuat badal."}</T></div>
             </div>
 
             <div className="px-4 pt-3 flex items-center justify-between gap-2">
@@ -790,7 +827,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               <button type="button" disabled={scheduleLoading || submitting} onClick={() => setScheduleRefresh(n => n + 1)}
                 className="text-xs font-bold text-emerald-700 disabled:text-slate-400 underline">Perbarui jadwal</button>
             </div>
-            {scheduleChanged && <p role="status" className="mx-4 mt-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-800">Jadwal efektif berubah sejak pilihan sebelumnya. Pilihan JP dan materi tugas dikosongkan demi mencegah salah pengajuan.</p>}
+            {scheduleChanged && <p role="status" className="mx-4 mt-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-800">Jadwal berubah pada {changedPeriods.map((period) => `JP${period}`).join(", ") || "beberapa JP"}. Pilihan dan tugas di JP tersebut dikosongkan agar tidak salah kelas; isian JP lainnya tetap tersimpan.</p>}
             {scheduleError && <p role="alert" className="mx-4 mt-2 rounded-lg bg-red-50 border border-red-200 p-2 text-xs text-red-700">{scheduleError}. Pengajuan dinonaktifkan sampai jadwal berhasil dimuat.</p>}
             <div className="p-4 space-y-2 max-h-[460px] overflow-y-auto">
               {scheduleLoading ? (<div role="status" className="text-sm text-slate-500 p-4">Mengambil jadwal terbaru dari Supabase…</div>) :
@@ -857,7 +894,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               {freeCorrection && (
                 <div className="mb-3 rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2 text-sm">
                   <div className="font-bold text-indigo-900">Perbaiki izin yang sudah ada — {freeCorrection.requestCode || "Pengajuan aktif"}</div>
-                  <div className="text-xs text-indigo-800">Status: {freeCorrection.status}. JP tercatat: {freeCorrection.recordedPeriods.map((p) => `JP${p}`).join(", ") || "–"}. Perubahan hanya untuk JP kosong; pengajuan lama, persetujuan, dan badal tetap utuh.</div>
+                  <div className="text-xs text-indigo-800">Status: {leaveStatusLabel(freeCorrection.status)}. JP tercatat: {freeCorrection.recordedPeriods.map((p) => `JP${p}`).join(", ") || "–"}. Perubahan hanya untuk JP kosong; pengajuan lama, persetujuan, dan badal tetap utuh.</div>
                   {freeCorrection.missingFreePeriods.length === 0 ? (
                     <div className="text-xs font-semibold text-indigo-700">Tidak ada JP FREE yang masih bisa ditambahkan. Jika jam tersebut sebenarnya mengajar, gunakan koreksi admin tersendiri.</div>
                   ) : (

@@ -44,6 +44,8 @@ export interface ManagementTeacherAnalyticsRow {
   effectiveTeachingDays?: number;
   totalLeaveDays?: number;
   teachingSharePct?: number | null;
+  /** Teaching share excluding SCHOOL_DUTY from leave JP. Independent of the selected absence filter. */
+  nonSchoolDutyTeachingSharePct?: number | null;
   leaveSharePct?: number | null;
 }
 
@@ -255,6 +257,23 @@ export function parseManagementTeacherCategoryActivity(raw: unknown): Management
   });
 }
 
+/**
+ * Policy metric: official school duty does not lower a teacher's teaching percentage.
+ * PERSONAL and UNCLASSIFIED teaching JP remain in the denominator. The category RPC
+ * already de-duplicates teacher/date/JP before grouping, preventing overlap.
+ * A teacher recorded ONLY on school duty receives 100% by administrative policy,
+ * NOT as evidence of classroom teaching; a teacher without any recorded JP is N/A.
+ */
+export function calculateNonSchoolDutyTeachingSharePct(
+  effectiveTeachingJp: number,
+  nonDutyLeaveJp: number,
+  schoolDutyJp: number,
+): number | null {
+  const denominator = effectiveTeachingJp + nonDutyLeaveJp;
+  if (denominator > 0) return 100 * effectiveTeachingJp / denominator;
+  return schoolDutyJp > 0 ? 100 : null;
+}
+
 /** Changing category must update the table AND exported rows. */
 export function selectManagementCategoryTeacherRows(
   teachers: ReadonlyArray<ManagementTeacherAnalyticsRow>,
@@ -274,15 +293,24 @@ export function selectManagementCategoryTeacherRows(
         throw new Error(`ANALYTICS_V318_TEACHER_ACTIVITY_MISSING: ${teacher.teacherId}`);
       }
       const denominator = effective + totalLeaveJp;
+      // This column is ALWAYS computed from all classified JP, even while the
+      // visible table is filtered to a particular absence type.
+      const personalJp = lookup.get(`${teacher.teacherId}|PERSONAL`)?.teachingJp ?? 0;
+      const unclassifiedJp = lookup.get(`${teacher.teacherId}|UNCLASSIFIED`)?.teachingJp ?? 0;
+      const schoolDutyJp = lookup.get(`${teacher.teacherId}|SCHOOL_DUTY`)?.teachingJp ?? 0;
+      const nonSchoolDutyTeachingSharePct = calculateNonSchoolDutyTeachingSharePct(
+        effective, personalJp + unclassifiedJp, schoolDutyJp,
+      );
       return [{...teacher, totalLeaveJp, totalLeaveDays,
         teachingSharePct:denominator ? effective / denominator * 100 : null,
+        nonSchoolDutyTeachingSharePct,
         leaveSharePct:denominator ? totalLeaveJp / denominator * 100 : null}];
     });
 }
 
 export const teacherActivitySortKeys = [
   'name', 'effectiveTeachingJp', 'totalLeaveJp', 'effectiveTeachingDays',
-  'totalLeaveDays', 'teachingSharePct', 'leaveSharePct',
+  'totalLeaveDays', 'teachingSharePct', 'nonSchoolDutyTeachingSharePct', 'leaveSharePct',
 ] as const;
 export type TeacherActivitySortKey = typeof teacherActivitySortKeys[number];
 export type TeacherActivitySortDirection = 'asc' | 'desc';
@@ -330,6 +358,7 @@ export function buildTeacherAnalyticsCsv(rows: ManagementTeacherAnalyticsRow[]):
     'Total Hari Mengajar Efektif',
     'Total Hari Izin',
     'Persentase JP Mengajar',
+    'Persentase JP Mengajar (Non Tugas Sekolah)',
     'Persentase JP Izin',
   ];
   const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
@@ -341,6 +370,7 @@ export function buildTeacherAnalyticsCsv(rows: ManagementTeacherAnalyticsRow[]):
     row.effectiveTeachingDays ?? '—',
     row.totalLeaveDays ?? '—',
     pct(row.teachingSharePct),
+    pct(row.nonSchoolDutyTeachingSharePct),
     pct(row.leaveSharePct),
   ].map(escape).join(','));
   return [headers.map(escape).join(','), ...lines].join('\n');

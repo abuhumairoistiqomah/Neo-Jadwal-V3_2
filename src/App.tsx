@@ -392,9 +392,9 @@ export default function App() {
 
     // Admin menu: by task rather than by the historical insertion order.
     { id: "approval-izin", label: "Persetujuan Izin", icon: ShieldCheck, adminOnly: true, section: "Administrasi" },
-    { id: "approved-leave-list", label: "List Badal Pengajuan Badal", icon: ClipboardCheck, adminOnly: true },
+    { id: "approved-leave-list", label: "Daftar Badal dari Izin", icon: ClipboardCheck, adminOnly: true },
     { id: "action-center", label: "Action Center", icon: BellRing, adminOnly: true },
-    { id: "input-pengganti", label: "Input Inval (Admin)", icon: UserPlus, adminOnly: true },
+    { id: "input-pengganti", label: "Input Badal", icon: UserPlus, adminOnly: true },
     { id: "log-pengganti", label: "Log Izin & WA", icon: History, adminOnly: true },
 
     { id: "schedule-incidental", label: "Jadwal Insidental", icon: CalendarPlus2, adminOnly: true, section: "Kelola Jadwal & Kalender" },
@@ -477,9 +477,10 @@ export default function App() {
               {navItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activePage === item.id;
-                // Soft hide if adminOnly and not admin, but keep selectable if they click on it
                 const showItem = !item.adminOnly || isAdmin;
-                
+                // HF9: guests no longer see locked admin menus; login stays in the footer switch.
+                if (!showItem) return null;
+
                 return (
                   <React.Fragment key={item.id}>
                     {item.section && (
@@ -496,21 +497,19 @@ export default function App() {
                       setIsMobileMenuOpen(false);
                     }}
                     title={isSidebarCollapsed ? t(item.label) : undefined}
-                    className={`w-full flex items-center ${
-                      isSidebarCollapsed ? "justify-center px-2 py-3" : "gap-3 px-3 py-2"
+                    className={`w-full flex ${
+                      isSidebarCollapsed ? "items-center justify-center px-2 py-3" : "items-start gap-3 px-3 py-2 text-left"
                     } rounded-xl font-medium text-sm transition-all ${
                       isActive
                         ? "bg-blue-50 text-blue-700 font-semibold shadow-xs"
                         : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                    } ${!showItem ? "opacity-50 border-dashed border border-slate-100" : ""}`}
+                    }`}
                   >
-                    <Icon className={`w-4 h-4 shrink-0 ${isActive ? "text-blue-600" : "text-slate-400"}`} />
+                    <Icon className={`w-4 h-4 shrink-0 ${isSidebarCollapsed ? "" : "mt-0.5"} ${isActive ? "text-blue-600" : "text-slate-400"}`} />
                     {!isSidebarCollapsed && (
                       <>
-                        <span className="truncate" lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.label)}</span>
-                        {item.adminOnly && !isAdmin && (
-                          <span className="ml-auto text-[8px] bg-slate-100 text-slate-500 px-1 py-0.5 rounded uppercase font-bold shrink-0">Lock</span>
-                        )}
+                        {/* HF10: long labels wrap instead of being cut with "…". */}
+                        <span className="min-w-0 whitespace-normal break-words leading-snug" lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.label)}</span>
                       </>
                     )}
                   </button>
@@ -536,14 +535,14 @@ export default function App() {
                 className={`p-2 rounded-xl transition-colors ${
                   isAdmin ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500 hover:text-slate-800"
                 }`}
-                title={isAdmin ? `Admin: ${adminUser?.nama || t("Aktif")} (Klik untuk keluar)` : t("Klik untuk Login Admin")}
+                title={isAdmin ? `Admin: ${adminUser?.nama || t("Aktif")} (Klik untuk keluar)` : t("Login Staf")}
               >
                 <ShieldCheck className={`w-5 h-5 ${isAdmin ? "text-blue-600" : "text-slate-400"}`} />
               </button>
             ) : (
               <>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-500"><T>{"Admin Mode"}</T></span>
+                  <span className="text-xs font-semibold text-slate-500">{isAdmin ? t("Mode Staf Aktif") : t("Login Staf")}</span>
                   <button
                     id="sidebar-admin-toggle"
                     onClick={() => {
@@ -564,7 +563,7 @@ export default function App() {
                   </button>
                 </div>
                 <p className="text-[10px] text-slate-400 font-medium truncate">
-                  {isAdmin ? `Admin: ${adminUser?.nama || t("Aktif")}` : t("Mode tamu hanya baca")}
+                  {isAdmin ? `Admin: ${adminUser?.nama || t("Aktif")}` : t("Khusus Admin & Wakakur")}
                 </p>
               </>
             )}
@@ -612,7 +611,9 @@ export default function App() {
                 const Icon = item.icon;
                 const isActive = activePage === item.id;
                 const showItem = !item.adminOnly || isAdmin;
-                
+                // HF9: guests no longer see locked admin menus; login stays in the footer switch.
+                if (!showItem) return null;
+
                 return (
                   <React.Fragment key={item.id}>
                     {item.section && (
@@ -624,14 +625,14 @@ export default function App() {
                       setActivePage(item.id as ActivePage);
                       setIsMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-md font-medium text-sm transition-all ${
+                    className={`w-full flex items-start gap-3 px-3 py-2.5 text-left rounded-md font-medium text-sm transition-all ${
                       isActive
                         ? "bg-blue-50 text-blue-700 font-semibold"
                         : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                    } ${!showItem ? "opacity-50" : ""}`}
+                    }`}
                   >
-                    <Icon className="w-4 h-4 text-slate-400" />
-                    <span lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.label)}</span>
+                    <Icon className="w-4 h-4 shrink-0 mt-0.5 text-slate-400" />
+                    <span className="min-w-0 whitespace-normal break-words leading-snug" lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.label)}</span>
                   </button>
                   </React.Fragment>
                 );
@@ -641,7 +642,7 @@ export default function App() {
             <div className="pt-3 border-t border-slate-100">
               <LanguageSelector />
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-500"><T>{"Admin Mode"}</T></span>
+                <span className="text-xs font-semibold text-slate-500">{isAdmin ? t("Mode Staf Aktif") : t("Login Staf")}</span>
                 <button
                   id="mobile-admin-toggle"
                   onClick={() => {
@@ -662,7 +663,7 @@ export default function App() {
                 </button>
               </div>
               <p className="text-[10px] text-slate-400 font-medium">
-                {isAdmin ? `Admin: ${adminUser?.nama || t("Aktif")}` : t("Mode tamu hanya baca")}
+                {isAdmin ? `Admin: ${adminUser?.nama || t("Aktif")}` : t("Khusus Admin & Wakakur")}
               </p>
             </div>
           </div>
@@ -711,7 +712,7 @@ export default function App() {
               title={t("Segarkan jadwal langsung dari Supabase")}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${snapshotLoading ? "animate-spin" : ""}`} />
-              <span className="hidden sm:inline"><T>{"Refresh Supabase"}</T></span>
+              <span className="hidden sm:inline"><T>{"Muat Ulang Data"}</T></span>
             </button>
             <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border bg-indigo-50 text-indigo-700 border-indigo-200 text-xs font-semibold" title="Semua jadwal bersumber dari Supabase">
               <Database className="w-3.5 h-3.5" /> Supabase
@@ -749,7 +750,7 @@ export default function App() {
             {snapshotError && (
               <div role="alert" className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-red-800 text-sm">
                 <strong>Jadwal Supabase belum dapat dimuat.</strong> {snapshotError}
-                <p className="mt-1">Tidak ada fallback ke Google Sheets atau jadwal lama. Tekan Refresh Supabase untuk mencoba lagi.</p>
+                <p className="mt-1">Tidak ada fallback ke Google Sheets atau jadwal lama. Tekan Muat Ulang Data untuk mencoba lagi.</p>
               </div>
             )}
             {snapshotLoading && <p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm">Memuat jadwal terkini dari Supabase…</p>}
@@ -1166,15 +1167,6 @@ export default function App() {
           {/* Minimalist Sub-Footer */}
           <div className="max-w-6xl mx-auto mt-12 pt-6 border-t border-slate-200/60 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-400">
             <p className="font-semibold text-slate-500">E-JADWAL © 2026 • Istiqomah's House of Harmony Team & AL-WILDAN INTERNASIONAL ISLAMIC SCHOOL 10 JAKARTA</p>
-            <div className="flex items-center gap-3">
-              <button 
-                id="footer-btn-admin-route"
-                onClick={() => setShowLoginModal(true)} 
-                className="hover:text-blue-600 font-bold transition-colors"
-              >
-                Rute Login (/admin)
-              </button>
-            </div>
           </div>
         </div>
 

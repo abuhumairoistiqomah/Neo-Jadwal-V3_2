@@ -127,3 +127,26 @@ export function buildLeaveReviewWhatsappMessage(args: {
   blocks.push(`Jazakumullahu khairan. Semoga Allah mudahkan segala urusannya.`);
   return blocks.join("\n\n");
 }
+
+/** Prepares a teacher-editable WhatsApp request, not an automatic approval. */
+export function buildManagementLeavePermissionMessage(args: {
+  reason?: string;
+  detail?: string;
+  scheduleDate?: string;
+  requestType?: "FULL_DAY" | "PARTIAL";
+  selectedPeriods?: number[];
+}): string {
+  const reason = [args.reason, args.detail].map((part) => String(part || "").trim()).filter(Boolean).join(" — ");
+  const date = String(args.scheduleDate || "").trim();
+  const periods = [...new Set((args.selectedPeriods || []).filter(Number.isInteger))].sort((a, b) => a - b);
+  const duration = args.requestType === "FULL_DAY"
+    ? (date ? `1 hari penuh (${date})` : "[Isi tanggal dan lama izin]")
+    : periods.length
+      ? `${periods.length} JP (JP ${periods.join(", ")})${date ? ` pada ${date}` : ""}`
+      : (date ? `[Sebutkan jam/durasi izin pada ${date}]` : "[Isi tanggal, jam mulai–selesai, dan lama izin]");
+  return [
+    "Assalamu'alaikum, saya ingin meminta persetujuan izin kepada manajemen.",
+    `Rincian alasan: ${reason || "[Jelaskan alasan izin secara spesifik]"}`,
+    `Rincian berapa lama akan izin: ${duration}`,
+  ].join("\n");
+}

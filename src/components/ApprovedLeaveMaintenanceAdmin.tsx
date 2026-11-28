@@ -139,7 +139,7 @@ export const ApprovedLeaveMaintenanceAdmin:React.FC<{onBack:()=>void;onChanged?:
   return <div className="max-w-6xl mx-auto p-3 sm:p-5 space-y-5">
     <div className="flex gap-3 items-start">
       <button type="button" onClick={onBack} className="rounded-xl p-2 border bg-white" aria-label="Kembali"><ArrowLeft className="w-5 h-5"/></button>
-      <div className="flex-1"><h1 className="font-black text-xl sm:text-2xl text-slate-900"><T>{'List Badal Pengajuan Badal'}</T></h1>
+      <div className="flex-1"><h1 className="font-black text-xl sm:text-2xl text-slate-900"><T>{'Daftar Badal dari Izin'}</T></h1>
         <p className="text-xs text-slate-500 mt-1">Semua pengajuan izin APPROVED; koreksi JP mengubah seluruh kelas dalam sesi yang sama. Data historis disembunyikan secara default.</p></div>
       <button type="button" onClick={()=>void load()} disabled={loading||working} className="px-3 py-2 rounded-xl border border-emerald-200 text-emerald-700 font-semibold flex gap-1 items-center"><RefreshCw className="w-4 h-4"/><span className="hidden sm:inline"><T>{"Refresh"}</T></span></button>
     </div>
@@ -176,7 +176,7 @@ export const ApprovedLeaveMaintenanceAdmin:React.FC<{onBack:()=>void;onChanged?:
             <p className="text-xs text-slate-500 mt-1">{row.dateStart}{row.dateEnd!==row.dateStart?` – ${row.dateEnd}`:''} • {row.reason}</p>{row.detail&&<p className="text-xs mt-1 text-slate-600">{row.detail}</p>}
             {!row.deleted&&<div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
               <label htmlFor={`task-password-${row.id}`} className="block text-xs font-extrabold text-emerald-900">Password Tugas</label>
-              <p className="text-[11px] text-emerald-800">Satu password per pengajuan. Guru memasukkannya di Lengkapi Tugas; tidak perlu kode pengajuan dan 4 digit WA.</p>
+              <p className="text-[11px] text-emerald-800">Satu password untuk semua JP dalam pengajuan izin. Guru cukup membuka tanggal sekali di Lengkapi Tugas, lalu mengisi setiap JP tanpa password berulang.</p>
               <div className="flex flex-wrap gap-2 items-center">
                 <input id={`task-password-${row.id}`} aria-label={`Password Tugas ${row.code}`}
                   value={passwordDrafts[row.id]??row.taskPassword}

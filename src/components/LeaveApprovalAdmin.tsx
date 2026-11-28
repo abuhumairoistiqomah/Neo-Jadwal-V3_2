@@ -351,7 +351,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
           <h1 className="text-2xl font-black text-slate-900 flex items-center gap-2">
             <ClipboardCheck className="w-7 h-7 text-indigo-600" /> Persetujuan Izin & Waiting List Badal
           </h1>
-          <p className="text-sm text-slate-500 mt-1">V3.13.3 • approval + waiting auto-expiry + shortcut WhatsApp pra-keputusan.</p>
+          <p className="text-sm text-slate-500 mt-1">Periksa pengajuan izin, setujui atau tolak, lalu tentukan guru badal.</p>
         </div>
         {isStaff && (
           <button disabled={loading} onClick={() => void loadData()} className="px-4 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm flex items-center justify-center gap-2 disabled:opacity-50">
@@ -403,7 +403,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
             <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="font-black text-lg text-slate-900">Antrean Persetujuan</h2>
-                <p className="text-xs text-slate-500 mt-0.5">SUBMITTED belum memengaruhi coverage sampai tombol Setujui ditekan.</p>
+                <p className="text-xs text-slate-500 mt-0.5">Pengajuan baru belum dicarikan guru badal sampai tombol Setujui ditekan.</p>
               </div>
               <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-black">{requests.length} MENUNGGU</span>
             </div>
@@ -530,7 +530,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
             </div>
             <div className="p-5 space-y-3">
               {waitingSessions.length === 0 ? (
-                <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 py-10 text-center text-slate-500 text-sm">Belum ada coverage berstatus WAITING.</div>
+                <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 py-10 text-center text-slate-500 text-sm">Belum ada kelas yang menunggu guru badal.</div>
               ) : waitingSessions.map((session) => (
                 <div key={session.key} className="rounded-2xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="min-w-0">
