@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import {formatPermissionEventCounts} from "../domain/permissionPatternStatistics";
+import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { ArrowLeft, BarChart3, CalendarDays, FileDown, RefreshCw, ShieldAlert, UserRound } from 'lucide-react';
 import type { JadwalInsidentalItem, KalenderAkademikItem, LogIzinItem, ScheduleItem, Teacher } from '../domain/models';
 import { getSchoolTodayISO } from '../domain/date';
@@ -73,6 +74,7 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
   const [start,setStart] = useState(addDays(today,-89));
   const [end,setEnd] = useState(today);
   const [profile,setProfile] = useState<IndividualLeaveProfile|null>(null);
+  const loadSequence = useRef(0);
   const [loading,setLoading] = useState(false);
   const [error,setError] = useState('');
   const [mode,setMode] = useState<PatternMode>('ALL');
@@ -85,25 +87,26 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
   const [showAllReasons,setShowAllReasons] = useState(false);
   const sortedTeachers = useMemo(()=>teachers.filter(t=>t.id).sort((a,b)=>a.nama.localeCompare(b.nama,'id-ID')), [teachers]);
   const teacher = teachers.find(t=>t.id===teacherId);
-  const stats = useMemo(() => profile && teacher ? buildIndividualTeacherStatistics({
+  const stats = useMemo(() => profile && teacher && profile.teacherId===teacherId ? buildIndividualTeacherStatistics({
     profile,teacherName:teacher.nama,schedules,incidentals,logs,academicEvents,
     hasHomeroomDuty:hasHomeroom(teacher),
-  }) : null,[profile,teacher,schedules,incidentals,logs,academicEvents]);
+  }) : null,[profile,teacher,teacherId,schedules,incidentals,logs,academicEvents]);
   const load = async () => {
-    setError(''); setProfile(null); setShowAllDates(false);
+    const sequence = ++loadSequence.current;
+    setError(''); setProfile(null); setShowAllDates(false); setLoading(false);
     if (!teacherId) return;
     if (!start || !end || end < start || end > today || addDays(start,180) < end) {
       setError('Rentang tanggal wajib valid, tidak boleh melewati hari ini, dan maksimal 181 hari.');return;
     }
     setLoading(true);
-    try {setProfile(await new TeacherIndividualStatisticsRepository().load(teacherId,start,end));}
-    catch(e) {setError(e instanceof Error ? e.message : 'Gagal memuat statistik guru.');}
-    finally {setLoading(false);}
+    try {const next=await new TeacherIndividualStatisticsRepository().load(teacherId,start,end); if(sequence===loadSequence.current) setProfile(next);}
+    catch(e) {if(sequence===loadSequence.current) setError(e instanceof Error ? e.message : 'Gagal memuat statistik guru.');}
+    finally {if(sequence===loadSequence.current) setLoading(false);}
   };
   useEffect(()=>{if (!teacherId && sortedTeachers.length>0 && initialTeacher) {
     setTeacherId(sortedTeachers.find(t=>t.nama===initialTeacher)?.id || '');
   }},[teacherId,sortedTeachers,initialTeacher]);
-  useEffect(()=>{if (teacherId) void load();
+  useEffect(()=>{void load();
     // Reload when teacher changes. Custom date inputs require Apply.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[teacherId]);
@@ -178,6 +181,16 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
     {!teacherId && <p className="rounded-xl bg-slate-100 p-5 text-sm text-slate-500">Pilih satu guru untuk melihat statistiknya.</p>}
     {stats && profile && teacher && <>
       <TeacherV319OperationalSummary teacher={teacher} profile={profile} schedules={schedules} incidentals={incidentals} calendar={academicEvents} logs={logs}/>
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3 print-safe">
+        <h2 className="text-lg font-black text-slate-900">Pola Izin Kedatangan dan Kepulangan</h2>
+        <p className="text-xs text-slate-600">{formatDay(profile.dateStart)} – {formatDay(profile.dateEnd)} · Total (Pribadi/Tugas). Satu kejadian per tanggal per jenis; semua kategori. Lain = campuran/belum dikategorikan. Hanya izin APPROVED, bukan presensi fisik.</p>
+        {profile.permissionPatternError && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Statistik pola izin belum tersedia: {profile.permissionPatternError}</p>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Metric label="Izin datang terlambat" value={formatPermissionEventCounts(profile.permissionPatterns?.late)} description="Izin awal hari kerja, masih ada periode berikutnya tanpa izin."/>
+          <Metric label="Izin pulang cepat" value={formatPermissionEventCounts(profile.permissionPatterns?.early)} description="Izin akhir hari kerja sampai JP terakhir."/>
+        </div>
+        {profile.permissionPatterns && profile.permissionPatterns.reviewDays>0 && <p className="text-xs font-semibold text-amber-900">{profile.permissionPatterns.reviewDays} hari perlu review; tidak dihitung dalam kedua indikator.</p>}
+      </section>
       <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3">
         <h2 className="text-lg font-black text-slate-900">Jenis Ketidaktersediaan Mengajar — V3.20</h2>
         <p className="text-xs text-slate-600">Sumber resmi: pengajuan APPROVED dan tugas resmi dari Aturan Guru Badal. Hari tiap kategori dapat beririsan; JP unik berdasarkan tanggal + JP. Bukan verifikasi presensi fisik.</p>

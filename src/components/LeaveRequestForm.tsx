@@ -126,7 +126,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   const [explicitSelectedKeys, setExplicitSelectedKeys] = useState<Set<string>>(new Set());
   // Form-local authoritative snapshot: does not unmount the parent form when refreshed.
   const [freshSchedule, setFreshSchedule] = useState<{
-    schedules: ScheduleItem[]; jadwalInsidental: JadwalInsidentalItem[];
+    date: string; refresh: number; teachers: Teacher[]; schedules: ScheduleItem[]; jadwalInsidental: JadwalInsidentalItem[];
     logs: LogIzinItem[]; kalenderAkademik: KalenderAkademikItem[];
   } | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState(true);
@@ -192,9 +192,10 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     setScheduleLoading(true);
     setScheduleError("");
     setFreshSchedule(null);
-    void new SupabasePublicScheduleRepository().loadPublicState().then(({ snapshot }) => {
+    void new SupabasePublicScheduleRepository().loadLeaveDay(scheduleDate, { force: scheduleRefresh > 0 }).then(({ snapshot }) => {
       if (cancelled) return;
       setFreshSchedule({
+        date: scheduleDate, refresh: scheduleRefresh, teachers: snapshot.teachers,
         schedules: snapshot.schedules, jadwalInsidental: snapshot.jadwalInsidental,
         logs: snapshot.logs, kalenderAkademik: snapshot.kalenderAkademik,
       });
@@ -205,16 +206,18 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   }, [scheduleDate, scheduleRefresh]);
 
   const availableSlots = useMemo(
-    () => freshSchedule ? buildTeacherLeaveSlots({
+    () => freshSchedule?.date === scheduleDate && freshSchedule.refresh === scheduleRefresh && freshSchedule.teachers.some(teacher => teacher.nama === teacherName) ? buildTeacherLeaveSlots({
       teacherName,
-      teacher: sortedTeachers.find((teacher) => teacher.nama === teacherName),
+      teacher: isStaffForCorrection
+        ? sortedTeachers.find((teacher) => teacher.nama === teacherName)
+        : freshSchedule.teachers.find((teacher) => teacher.nama === teacherName),
       scheduleDate,
       schedules: freshSchedule.schedules,
       jadwalInsidental: freshSchedule.jadwalInsidental,
       logs: freshSchedule.logs,
       kalenderAkademik: freshSchedule.kalenderAkademik,
     }) : [],
-    [teacherName, scheduleDate, freshSchedule, sortedTeachers],
+    [teacherName, scheduleDate, scheduleRefresh, freshSchedule, sortedTeachers, isStaffForCorrection],
   );
 
   // Explicit clicks and automatically bridged FREE JPs are separate. Releasing
@@ -241,7 +244,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   }, [teacherName, scheduleDate]);
 
   useEffect(() => {
-    if (!freshSchedule) return;
+    if (!freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh) return;
     const next = new Map<string, { period: number; sig: string }>(availableSlots.map((slot): [string, { period: number; sig: string }] => [slot.key, {
       period: slot.period,
       sig: JSON.stringify([slot.classCode, slot.subject, slot.periodType, slot.source,
@@ -269,7 +272,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
       }
     }
     lastSlotSignatures.current = next;
-  }, [availableSlots, freshSchedule]);
+  }, [availableSlots, freshSchedule, scheduleDate, scheduleRefresh]);
 
   const toggleSlot = (key: string) => {
     if (requestType === "FULL_DAY") return;
@@ -417,7 +420,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
       setError("Supabase belum dikonfigurasi. Pengajuan tidak dikirim.");
       return;
     }
-    if (!pendingEvidenceDraft && (scheduleLoading || scheduleError || !freshSchedule)) {
+    if (!pendingEvidenceDraft && (scheduleLoading || scheduleError || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || selectedSlots.length === 0)) {
       setError("Jadwal efektif belum diverifikasi. Tunggu atau klik Perbarui jadwal.");
       return;
     }
@@ -915,7 +918,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               )}
               <button
                 type="submit"
-                disabled={submitting || (!pendingEvidenceDraft && (scheduleLoading || Boolean(scheduleError) || !freshSchedule || !teacherName || !reason.trim() || selectedSlots.length === 0 || !isSupabaseConfigured))}
+                disabled={submitting || (!pendingEvidenceDraft && (scheduleLoading || Boolean(scheduleError) || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !teacherName || !reason.trim() || selectedSlots.length === 0 || !isSupabaseConfigured))}
                 className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black px-4 py-3 flex items-center justify-center gap-2 transition-colors"
               >
                 <Send className="w-4 h-4" /> {submitting ? "Mengirim Izin & Tugas..." : "Kirim Pengajuan Izin"}

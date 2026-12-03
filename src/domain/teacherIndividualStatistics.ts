@@ -1,3 +1,4 @@
+import type {PermissionPatternStatistics} from "./permissionPatternStatistics";
 import type { JadwalInsidentalItem, KalenderAkademikItem, LogIzinItem, ScheduleItem } from './models';
 import { normalizeAbsenceCategory, summarizeAbsenceCategories, type LeaveAbsenceCategory } from "./leaveClassificationV320";
 import { buildEffectiveScheduleForDate } from './schedule/effectiveSchedule';
@@ -20,6 +21,8 @@ export interface IndividualLeaveProfile {
   dateStart: string;
   dateEnd: string;
   units: IndividualLeaveUnit[];
+  permissionPatterns?: PermissionPatternStatistics | null;
+  permissionPatternError?: string;
 }
 export interface IndividualPeriodBucket {period: number; scheduled: number; absent: number;}
 export interface IndividualDayBucket {

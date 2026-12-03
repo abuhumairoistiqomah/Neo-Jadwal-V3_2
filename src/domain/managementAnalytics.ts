@@ -1,3 +1,4 @@
+import {formatPermissionEventCounts,type PermissionPatternStatistics} from "./permissionPatternStatistics";
 export interface ManagementAnalyticsSummary {
   requestTotal: number;
   requestSubmitted: number;
@@ -47,6 +48,9 @@ export interface ManagementTeacherAnalyticsRow {
   /** Teaching share excluding SCHOOL_DUTY from leave JP. Independent of the selected absence filter. */
   nonSchoolDutyTeachingSharePct?: number | null;
   leaveSharePct?: number | null;
+  permissionPatterns?: PermissionPatternStatistics | null;
+  lateArrivalCount?: number | null;
+  earlyDepartureCount?: number | null;
 }
 
 export interface ManagementDailyAnalyticsRow {
@@ -310,7 +314,7 @@ export function selectManagementCategoryTeacherRows(
 
 export const teacherActivitySortKeys = [
   'name', 'effectiveTeachingJp', 'totalLeaveJp', 'effectiveTeachingDays',
-  'totalLeaveDays', 'teachingSharePct', 'nonSchoolDutyTeachingSharePct', 'leaveSharePct',
+  'totalLeaveDays', 'teachingSharePct', 'nonSchoolDutyTeachingSharePct', 'leaveSharePct', 'lateArrivalCount', 'earlyDepartureCount',
 ] as const;
 export type TeacherActivitySortKey = typeof teacherActivitySortKeys[number];
 export type TeacherActivitySortDirection = 'asc' | 'desc';
@@ -360,6 +364,9 @@ export function buildTeacherAnalyticsCsv(rows: ManagementTeacherAnalyticsRow[]):
     'Persentase JP Mengajar',
     'Persentase JP Mengajar (Non Tugas Sekolah)',
     'Persentase JP Izin',
+    'Izin Datang Terlambat — Total (Pribadi/Tugas)',
+    'Izin Pulang Cepat — Total (Pribadi/Tugas)',
+    'Hari Pola Izin Perlu Review',
   ];
   const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
   const pct = (value: number | null | undefined) => value == null ? '—' : `${value.toFixed(1)}%`;
@@ -372,6 +379,9 @@ export function buildTeacherAnalyticsCsv(rows: ManagementTeacherAnalyticsRow[]):
     pct(row.teachingSharePct),
     pct(row.nonSchoolDutyTeachingSharePct),
     pct(row.leaveSharePct),
+    formatPermissionEventCounts(row.permissionPatterns?.late),
+    formatPermissionEventCounts(row.permissionPatterns?.early),
+    row.permissionPatterns?.reviewDays ?? '—',
   ].map(escape).join(','));
   return [headers.map(escape).join(','), ...lines].join('\n');
 }

@@ -81,8 +81,10 @@ test("admin shell has scrollable navigation and Supabase runtime paths", () => {
   assert.match(app, /signInWithPassword/);
   // Assert the actual runtime routes rather than relying on a historical comment.
   // Admin and guest must both read Supabase, never a Google Sheets fallback.
-  assert.match(app, /new SupabaseScheduleRepository\(\)\.loadSnapshot\(\)/);
-  assert.match(app, /new SupabasePublicScheduleRepository\(\)\.loadPublicState\(\)/);
+  assert.match(app, /new SupabaseScheduleRepository\(\)/);
+  assert.match(app, /repository\.loadState\(reuse\)/);
+  assert.match(app, /new SupabasePublicScheduleRepository\(\)/);
+  assert.match(app, /publicRepo\.loadPublicState\(\{ force \}\)/);
   // Guest refresh now lives inside a block so phone contacts can be redacted
   // before re-fetching the public Supabase snapshot at Jakarta date rollover.
   assert.match(app, /useEffect\(\(\) => \{\s*if\s*\(!isAdmin\)\s*\{[\s\S]*?void refreshPublicSupabase\(\);[\s\S]*?\}\s*\},\s*\[isAdmin,\s*schoolToday\]\);/);

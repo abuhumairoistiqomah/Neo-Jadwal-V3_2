@@ -14,7 +14,7 @@ test('RC3 login keystrokes are local while authentication still uses Supabase an
   assert.match(modal, /id="login-id-input"/);
   assert.match(app, /await signInWithPassword/);
   assert.match(app, /await refreshFromSupabase\(\)/);
-  assert.match(app, /await refreshPublicSupabase\(\)/);
+  assert.match(app, /await refreshPublicSupabase\(true\)/);
 });
 
 test('RC3 dashboard teacher input is a local subtree; selection still updates parent dashboard', () => {

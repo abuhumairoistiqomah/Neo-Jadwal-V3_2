@@ -76,7 +76,7 @@ test('V3.18 CSV exports the historical operational metrics plus non-school-duty 
   assert.match(csv,/"Guru ""A"""/);
   assert.match(csv,/"75.0%","100.0%","25.0%"/);
   assert.doesNotMatch(csv,/JP Reguler\/Minggu|JP Menjadi Badal/);
-  assert.equal(csv.split('\n')[0].split(',').length,8);
+  assert.equal(csv.split('\n')[0].split(',').length,11);
   assert.match(csv, /Persentase JP Mengajar \(Non Tugas Sekolah\)/);
 });
 

@@ -1,41 +1,18 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { TeacherHeaderSearch } from "./components/ui/TeacherHeaderSearch";
 import { AdminLoginModal } from "./components/ui/AdminLoginModal";
 import { 
   Teacher, ScheduleItem, LogIzinItem, ActivePage, JadwalInsidentalItem, MasterRuanganItem, KalenderAkademikItem 
 } from "./types";
 import { Dashboard } from "./components/Dashboard";
-import { JadwalLengkap } from "./components/JadwalLengkap";
-import { JadwalKelas } from "./components/JadwalKelas";
-import { JadwalRuangan } from "./components/JadwalRuangan";
 import { requireSupabaseClient } from "./infrastructure/supabase/client";
 import { ListMapel } from "./components/ListMapel";
 import { ListGuruKelas } from "./components/ListGuruKelas";
 import { JamKosongIndividu } from "./components/JamKosongIndividu";
 import { JamKosongSemua } from "./components/JamKosongSemua";
-import { InputGuruPengganti } from "./components/InputGuruPengganti";
-import { LogGuruPengganti } from "./components/LogGuruPengganti";
 import { StatistikGuruPengganti } from "./components/StatistikGuruPengganti";
 import { RekapGuru } from "./components/RekapGuru";
 import { TabelJamKosong } from "./components/TabelJamKosong";
-import { LeaveRequestForm } from "./components/LeaveRequestForm";
-import { LeaveApprovalAdmin } from "./components/LeaveApprovalAdmin";
-import { ApprovedLeaveMaintenanceAdmin } from "./components/ApprovedLeaveMaintenanceAdmin";
-import { LateTaskCompletion } from "./components/LateTaskCompletion";
-import { AdminMasterData } from "./components/AdminMasterData";
-import { ScheduleMassImporter } from "./components/ScheduleMassImporter";
-import { SyaikhScheduleMassImporter } from "./components/SyaikhScheduleMassImporter";
-import { ScheduleQuickEditor } from "./components/ScheduleQuickEditor";
-import { SubstituteConstraintAdmin } from "./components/SubstituteConstraintAdmin";
-import { AcademicCalendarAdmin } from "./components/AcademicCalendarAdmin";
-import { OperationalCalendarV319Admin } from "./components/OperationalCalendarV319Admin";
-import { EducationCalendar } from "./components/EducationCalendar";
-import { EducationCalendarAdmin } from "./components/EducationCalendarAdmin";
-import { IncidentalScheduleAdmin } from "./components/IncidentalScheduleAdmin";
-import { ScheduleControlCenter } from "./components/ScheduleControlCenter";
-import { OperationalActionCenter } from "./components/OperationalActionCenter";
-import { ManagementAnalytics } from "./components/ManagementAnalytics";
-import { TeacherIndividualStatistics } from "./components/TeacherIndividualStatistics";
 import { 
   ShieldAlert, ShieldCheck, Database, LogOut, 
   HelpCircle, Wifi, WifiOff, RefreshCw, Layers,
@@ -46,7 +23,9 @@ import {
 import { AdminAccount } from "./types";
 import { isSupabaseConfigured } from "./infrastructure/supabase/client";
 import { getCurrentUserContext, signInWithPassword, signOut } from "./infrastructure/auth/supabaseAuthRepository";
-import { SupabaseScheduleRepository } from "./infrastructure/repositories/supabaseScheduleRepository";
+import { reusableVersionedMaster, snapshotVersionChanged, canAutoRefreshVersion, VERSION_POLL_MS, type VersionedMasterStamp, type SnapshotVersionStamp } from "./domain/schedule/versionCache";
+import { SupabaseScheduleVersionRepository } from "./infrastructure/repositories/supabaseScheduleVersionRepository";
+import { SupabaseScheduleRepository, type StableScheduleRows } from "./infrastructure/repositories/supabaseScheduleRepository";
 import { SupabasePublicScheduleRepository } from "./infrastructure/repositories/supabasePublicScheduleRepository";
 import { SupabaseSubstituteConstraintRepository } from "./infrastructure/repositories/supabaseSubstituteConstraintRepository";
 import { SupabaseInvalWriteRepository } from "./infrastructure/repositories/supabaseInvalWriteRepository";
@@ -56,6 +35,31 @@ import type { SubstituteConstraint } from "./domain/substituteAvailability";
 
 import { T, useLanguage } from './i18n/LanguageProvider';
 import { LanguageSelector } from './i18n/LanguageSelector';
+// Keep the daily Dashboard eager; feature modules load only on navigation.
+const JadwalLengkap = lazy(() => import("./components/JadwalLengkap").then(m => ({ default: m.JadwalLengkap })));
+const JadwalKelas = lazy(() => import("./components/JadwalKelas").then(m => ({ default: m.JadwalKelas })));
+const JadwalRuangan = lazy(() => import("./components/JadwalRuangan").then(m => ({ default: m.JadwalRuangan })));
+const InputGuruPengganti = lazy(() => import("./components/InputGuruPengganti").then(m => ({ default: m.InputGuruPengganti })));
+const LogGuruPengganti = lazy(() => import("./components/LogGuruPengganti").then(m => ({ default: m.LogGuruPengganti })));
+const LeaveRequestForm = lazy(() => import("./components/LeaveRequestForm").then(m => ({ default: m.LeaveRequestForm })));
+const LeaveApprovalAdmin = lazy(() => import("./components/LeaveApprovalAdmin").then(m => ({ default: m.LeaveApprovalAdmin })));
+const ApprovedLeaveMaintenanceAdmin = lazy(() => import("./components/ApprovedLeaveMaintenanceAdmin").then(m => ({ default: m.ApprovedLeaveMaintenanceAdmin })));
+const LateTaskCompletion = lazy(() => import("./components/LateTaskCompletion").then(m => ({ default: m.LateTaskCompletion })));
+const AdminMasterData = lazy(() => import("./components/AdminMasterData").then(m => ({ default: m.AdminMasterData })));
+const ScheduleMassImporter = lazy(() => import("./components/ScheduleMassImporter").then(m => ({ default: m.ScheduleMassImporter })));
+const SyaikhScheduleMassImporter = lazy(() => import("./components/SyaikhScheduleMassImporter").then(m => ({ default: m.SyaikhScheduleMassImporter })));
+const ScheduleQuickEditor = lazy(() => import("./components/ScheduleQuickEditor").then(m => ({ default: m.ScheduleQuickEditor })));
+const SubstituteConstraintAdmin = lazy(() => import("./components/SubstituteConstraintAdmin").then(m => ({ default: m.SubstituteConstraintAdmin })));
+const AcademicCalendarAdmin = lazy(() => import("./components/AcademicCalendarAdmin").then(m => ({ default: m.AcademicCalendarAdmin })));
+const OperationalCalendarV319Admin = lazy(() => import("./components/OperationalCalendarV319Admin").then(m => ({ default: m.OperationalCalendarV319Admin })));
+const EducationCalendar = lazy(() => import("./components/EducationCalendar").then(m => ({ default: m.EducationCalendar })));
+const EducationCalendarAdmin = lazy(() => import("./components/EducationCalendarAdmin").then(m => ({ default: m.EducationCalendarAdmin })));
+const IncidentalScheduleAdmin = lazy(() => import("./components/IncidentalScheduleAdmin").then(m => ({ default: m.IncidentalScheduleAdmin })));
+const ScheduleControlCenter = lazy(() => import("./components/ScheduleControlCenter").then(m => ({ default: m.ScheduleControlCenter })));
+const OperationalActionCenter = lazy(() => import("./components/OperationalActionCenter").then(m => ({ default: m.OperationalActionCenter })));
+const ManagementAnalytics = lazy(() => import("./components/ManagementAnalytics").then(m => ({ default: m.ManagementAnalytics })));
+const TeacherIndividualStatistics = lazy(() => import("./components/TeacherIndividualStatistics").then(m => ({ default: m.TeacherIndividualStatistics })));
+
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbweCcMn4d389P4vyTFf6qM17pxNWfjzqYnTcMEkAtjak8NFXzM0tqt7Nb5xDdx5hbn2jw/exec";
 
 const OLD_DEFAULT_API_URLS = [
@@ -121,6 +125,11 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const snapshotRequestRef = useRef(0);
+  const staffMasterRef = useRef<VersionedMasterStamp<StableScheduleRows> | null>(null);
+  const snapshotVersionRef = useRef<SnapshotVersionStamp | null>(null);
+  const versionPollInFlight = useRef(false);
+  const lastVersionCheckAt = useRef(0);
+  const [versionNotice, setVersionNotice] = useState(false);
   const [snapshotLoading, setSnapshotLoading] = useState(true);
   const [snapshotError, setSnapshotError] = useState("");
 
@@ -169,6 +178,9 @@ export default function App() {
   };
 
   const clearRuntimeSnapshot = () => {
+    staffMasterRef.current = null;
+    snapshotVersionRef.current = null;
+    setVersionNotice(false);
     setTeachers([]);
     setSchedules([]);
     setLogs([]);
@@ -177,13 +189,22 @@ export default function App() {
     setKalenderAkademik([]);
   };
 
-  const refreshPublicSupabase = async () => {
+  const refreshPublicSupabase = async (force = false, background = false) => {
+    staffMasterRef.current = null;
     const requestId = ++snapshotRequestRef.current;
-    setSnapshotLoading(true);
+    snapshotVersionRef.current = null;
+    if (!background) { setVersionNotice(false); setSnapshotLoading(true); }
     setSnapshotError("");
     try {
-      const { snapshot, constraints } = await new SupabasePublicScheduleRepository().loadPublicState();
+      const publicRepo = new SupabasePublicScheduleRepository();
+      const versioned = await publicRepo.loadVersionedPublicState({ force });
       if (requestId !== snapshotRequestRef.current) return;
+      const { snapshot, constraints } = versioned ?? await publicRepo.loadPublicState({ force });
+      const version = versioned?.version ?? null;
+      if (requestId !== snapshotRequestRef.current) return;
+      snapshotVersionRef.current = version ? { scope: "public", version } : null;
+      lastVersionCheckAt.current = Date.now();
+      setVersionNotice(false);
       applySupabaseSnapshot(snapshot);
       setSubstituteConstraints(constraints);
     } catch (error) {
@@ -195,21 +216,39 @@ export default function App() {
     }
   };
 
-  const refreshFromSupabase = async () => {
+  const refreshFromSupabase = async (mode: "full" | "operational" = "full") => {
+    const previous: VersionedMasterStamp<StableScheduleRows> | null = staffMasterRef.current;
+    if (mode === "full") staffMasterRef.current = null;
     const requestId = ++snapshotRequestRef.current;
+    snapshotVersionRef.current = null;
+    setVersionNotice(false);
     setSnapshotLoading(true);
     setSnapshotError("");
     try {
       if (!isSupabaseConfigured) throw new Error("Supabase belum dikonfigurasi di .env.local.");
-      const context = await getCurrentUserContext();
+      const [context, version] = await Promise.all([getCurrentUserContext(), new SupabaseScheduleVersionRepository().read()]);
       if (!context || !context.roles.some((role) => role === "ADMIN" || role === "WAKASEK")) {
         throw new Error("Session ADMIN/WAKASEK Supabase diperlukan.");
       }
-      const [snapshot, constraints] = await Promise.all([
-        new SupabaseScheduleRepository().loadSnapshot(),
+      const today = getSchoolTodayISO();
+      const owner = `${context.user.id}:${[...context.roles].sort().join(",")}:${today}`;
+      const readStartedAt = Date.now();
+      // No server token (old DB, error, malformed response) => full live read.
+      const reuse = mode === "operational" ? reusableVersionedMaster<StableScheduleRows>(previous, owner, readStartedAt, version, today) : undefined;
+      const repository = new SupabaseScheduleRepository();
+      const [state, constraints] = await Promise.all([
+        // On a selective-read error retry a full read, not stale cached data.
+        repository.loadState(reuse).catch(error => { if (!reuse) throw error; return repository.loadState(); }),
         new SupabaseSubstituteConstraintRepository().listActiveConstraints(),
       ]);
+      const { snapshot, stableRows } = state;
       if (requestId !== snapshotRequestRef.current) return { context, snapshot, constraints };
+      staffMasterRef.current = {
+        owner, rows: stableRows, version,
+        loadedAt: reuse && stableRows.teachers === reuse.teachers ? previous!.loadedAt : readStartedAt,
+      };
+      snapshotVersionRef.current = version ? { scope: "staff", version } : null;
+      lastVersionCheckAt.current = Date.now();
       applySupabaseSnapshot(snapshot);
       setSubstituteConstraints(constraints);
       return { context, snapshot, constraints };
@@ -225,12 +264,17 @@ export default function App() {
   };
 
   const handleAdminLogout = async () => {
+    ++snapshotRequestRef.current;
+    staffMasterRef.current = null;
+    snapshotVersionRef.current = null;
+    setVersionNotice(false);
     setSnapshotLoading(true);
     try { await signOut(); } catch { /* local shell still exits even if network signout fails */ }
     ++snapshotRequestRef.current;
     clearRuntimeSnapshot();
     setIsAdmin(false);
     setAdminUser(null);
+    setScheduleEditorState(null);
     setCalendarAuthEpoch(v => v + 1); // purge privileged calendar component state after sign-out
     setSubstituteConstraints([]); // Do not retain staff-only restriction data after logout.
     localStorage.removeItem("db_admin_user");
@@ -250,8 +294,10 @@ export default function App() {
       || window.location.hash.includes("admin")
       || window.location.search.includes("admin=true")
       || window.location.search.includes("role=admin");
+    let cancelled = false;
     void getCurrentUserContext()
       .then(async (context) => {
+        if (cancelled) return;
         const staff = Boolean(context?.roles.some((role) => role === "ADMIN" || role === "WAKASEK"));
         if (staff && localStorage.getItem("db_is_admin") === "true") {
           setIsAdmin(true);
@@ -265,9 +311,11 @@ export default function App() {
         }
       })
       .catch(() => {
+        if (cancelled) return;
         setIsAdmin(false);
         if (adminRouteRequested) setShowLoginModal(true);
       });
+    return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
@@ -280,6 +328,33 @@ export default function App() {
       void refreshPublicSupabase();
     }
   }, [isAdmin, schoolToday]);
+
+  // HF11.3: only a tiny version check in a visible, idle tab. Staff and
+  // interactive pages get a notice instead of an automatic form remount.
+  useEffect(() => {
+    if (snapshotLoading || snapshotError || showLoginModal || scheduleEditorState || confirmDialog.isOpen) return;
+    let cancelled = false;
+    const scope = isAdmin ? "staff" : "public";
+    const check = async () => {
+      if (cancelled || document.visibilityState !== "visible" || versionPollInFlight.current || !snapshotVersionRef.current) return;
+      versionPollInFlight.current = true;
+      lastVersionCheckAt.current = Date.now();
+      const requestId = snapshotRequestRef.current;
+      try {
+        const next = await new SupabaseScheduleVersionRepository().read();
+        if (cancelled || requestId !== snapshotRequestRef.current || document.visibilityState !== "visible") return;
+        if (!next || !snapshotVersionChanged(snapshotVersionRef.current, scope, next)) return;
+        setVersionNotice(true);
+        if (canAutoRefreshVersion(scope, activePage)) await refreshPublicSupabase(true, true);
+      } finally { versionPollInFlight.current = false; }
+    };
+    // Navigation can reset the interval; do not starve checks in an active tab.
+    if (Date.now() - lastVersionCheckAt.current >= VERSION_POLL_MS) void check();
+    const timer = window.setInterval(() => { void check(); }, VERSION_POLL_MS);
+    const onVisible = () => { if (document.visibilityState === "visible") void check(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [isAdmin, activePage, schoolToday, snapshotLoading, snapshotError, showLoginModal, scheduleEditorState, confirmDialog.isOpen]);
 
   // Requirement 1: Save selected teacher to localStorage so all page filters match
   const setSelectedTeacher = (name: string) => {
@@ -308,7 +383,7 @@ export default function App() {
       constraints,
     });
     await new SupabaseInvalWriteRepository().saveBundle(bundle);
-    await refreshFromSupabase();
+    await refreshFromSupabase("operational");
   };
 
   // Delete operational coverage from Supabase; audit history is preserved.
@@ -322,7 +397,7 @@ export default function App() {
             coverageSlotId: id,
             deleteNote: "Pembatalan administratif via Log Izin & WA (RC3.4.6)",
           });
-          await refreshFromSupabase();
+          await refreshFromSupabase("operational");
         } catch (err) {
           alert(err instanceof Error ? err.message : String(err));
         }
@@ -348,7 +423,7 @@ export default function App() {
       constraintIds,
       overrideNote,
     });
-    await refreshFromSupabase();
+    await refreshFromSupabase("operational");
   };
 
   const handleCorrectManualReason = async (log: LogIzinItem, newReason: string, note: string) => {
@@ -359,7 +434,7 @@ export default function App() {
       p_coverage_slot_id: log.id, p_reason: newReason, p_note: note,
     });
     if (error) throw new Error(`Koreksi alasan gagal: ${error.message}`);
-    await refreshFromSupabase();
+    await refreshFromSupabase("operational");
   };
 
   const currentTeacherObj = teachers.find(t => t.nama === selectedTeacher);
@@ -706,7 +781,7 @@ export default function App() {
             {/* Supabase is the ONLY live schedule database, regardless of Admin Mode. */}
             <button
               id="header-refresh-supabase-btn"
-              onClick={() => { void (isAdmin ? refreshFromSupabase() : refreshPublicSupabase()).catch(() => {}); }}
+              onClick={() => { void (isAdmin ? refreshFromSupabase() : refreshPublicSupabase(true)).catch(() => {}); }}
               disabled={snapshotLoading}
               className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-700 border border-emerald-200 shadow-xs transition-all"
               title={t("Segarkan jadwal langsung dari Supabase")}
@@ -753,10 +828,15 @@ export default function App() {
                 <p className="mt-1">Tidak ada fallback ke Google Sheets atau jadwal lama. Tekan Muat Ulang Data untuk mencoba lagi.</p>
               </div>
             )}
+            {versionNotice && !snapshotLoading && !snapshotError && (
+              <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-amber-900 text-sm">
+                <T>{"Data jadwal berubah. Tekan Muat Ulang Data setelah menyelesaikan pekerjaan Anda."}</T>
+              </p>
+            )}
             {snapshotLoading && <p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm">Memuat jadwal terkini dari Supabase…</p>}
             
             {/* Never render a stale/empty schedule as if it were the live school timetable. */}
-            {!snapshotLoading && !snapshotError && (<>
+            {!snapshotLoading && !snapshotError && (<Suspense fallback={<p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm"><T>{"Memuat halaman…"}</T></p>}>
             {/* Dynamic Page Routing */}
             {activePage === "dashboard" && (
               <Dashboard 
@@ -785,7 +865,7 @@ export default function App() {
                 kalenderAkademik={kalenderAkademik}
                 selectedTeacher={selectedTeacher}
                 driveBridgeUrl={apiUrl}
-                onChanged={refreshFromSupabase}
+                onChanged={async () => { await refreshFromSupabase("operational"); }}
                 onBack={() => setActivePage("dashboard")}
               />
             )}
@@ -821,7 +901,7 @@ export default function App() {
                   kalenderAkademik={kalenderAkademik}
                   masterRuangan={masterRuangan}
                   substituteConstraints={substituteConstraints}
-                  onChanged={refreshFromSupabase}
+                  onChanged={async () => { await refreshFromSupabase("operational"); }}
                   onBack={() => setActivePage("dashboard")}
                 />
               ) : (
@@ -831,7 +911,7 @@ export default function App() {
 
             {activePage === "approved-leave-list" && (
               isAdmin ? (
-                <ApprovedLeaveMaintenanceAdmin onChanged={refreshFromSupabase} onBack={() => setActivePage("dashboard")} />
+                <ApprovedLeaveMaintenanceAdmin onChanged={async () => { await refreshFromSupabase("operational"); }} onBack={() => setActivePage("dashboard")} />
               ) : (
                 <AdminOnlyFallback onBack={() => setActivePage("dashboard")} />
               )
@@ -1050,9 +1130,7 @@ export default function App() {
                   calendar={kalenderAkademik}
                   substituteConstraints={substituteConstraints}
                   onChanged={async () => {
-                    const constraints = await new SupabaseSubstituteConstraintRepository().listActiveConstraints();
-                    setSubstituteConstraints(constraints);
-                    await refreshFromSupabase();
+                    await refreshFromSupabase("operational");
                   }}
                   onBack={() => setActivePage("dashboard")}
                 />
@@ -1160,7 +1238,7 @@ export default function App() {
                 <AdminOnlyFallback onBack={() => setActivePage("dashboard")} />
               )
             )}
-            </>)}
+            </Suspense>)}
 
           </div>
 
@@ -1172,7 +1250,8 @@ export default function App() {
 
       </div>
 
-      {scheduleEditorState && (
+      {scheduleEditorState && isAdmin && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-white/80">Memuat editor…</div>}>
         <ScheduleQuickEditor
           items={scheduleEditorState.items}
           allSchedules={schedules}
@@ -1183,6 +1262,7 @@ export default function App() {
           onClose={() => setScheduleEditorState(null)}
           onSaved={async () => { await refreshFromSupabase(); }}
         />
+        </Suspense>
       )}
 
       {/* Inputs stay inside their own component: typing must not rerender App's schedule tree. */}
@@ -1202,7 +1282,7 @@ export default function App() {
             } catch (err) {
               try { await signOut(); } catch { /* preserve original login error */ }
               // Failed admin login must restore public data and clear privileged snapshot.
-              try { await refreshPublicSupabase(); } catch { /* preserve original login error */ }
+              try { await refreshPublicSupabase(true); } catch { /* preserve original login error */ }
               throw err;
             }
           }}

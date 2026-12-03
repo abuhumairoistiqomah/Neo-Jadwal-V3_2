@@ -1,3 +1,4 @@
+import {formatPermissionEventCounts} from "../domain/permissionPatternStatistics";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -98,11 +99,12 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
   const [preset, setPreset] = useState<Preset>("month");
   const [startDate, setStartDate] = useState(`${schoolToday.slice(0, 7)}-01`);
   const [endDate, setEndDate] = useState(schoolToday);
-  const [data, setData] = useState<(ManagementAnalyticsPayload & { categoryActivity: ManagementTeacherCategoryActivity[] }) | null>(null);
+  const [data, setData] = useState<(ManagementAnalyticsPayload & { categoryActivity: ManagementTeacherCategoryActivity[]; permissionPatternError:string }) | null>(null);
   const [leaveCategories,setLeaveCategories] = useState<ManagementLeaveCategoryRow[] | null>(null);
   const [categoryError,setCategoryError] = useState('');
   const [absenceFilter,setAbsenceFilter] = useState<'ALL'|LeaveAbsenceCategory>('ALL');
   const [loading, setLoading] = useState(true);
+  const analyticsRequest = useRef(0);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [teacherSort, setTeacherSort] = useState<TeacherActivitySortKey>('leaveSharePct');
@@ -160,25 +162,31 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
   };
 
   const load = async () => {
-    if (!startDate || !endDate) return;
+    const request = ++analyticsRequest.current;
+    if (!startDate || !endDate) { setLoading(false); return; }
     if (endDate < startDate) {
+      setLoading(false);
       setError("Tanggal akhir tidak boleh lebih awal dari tanggal mulai.");
       return;
     }
     setLoading(true);
     setError("");
     try {
-      const next = await new ManagementAnalyticsRepository().load(startDate, endDate);
-      const categories = await new LeaveCategorySummaryV320Repository().load(startDate,endDate);
+      const [next, categories] = await Promise.all([
+        new ManagementAnalyticsRepository().load(startDate, endDate),
+        new LeaveCategorySummaryV320Repository().load(startDate,endDate),
+      ]);
+      if (request !== analyticsRequest.current) return;
       setData(next);
       setLeaveCategories(categories);
       setCategoryError('');
     } catch (err) {
+      if (request !== analyticsRequest.current) return;
       setData(null); setLeaveCategories(null); setCategoryError('');
       // Never display stale/partial statistics after an RPC failure.
       setError(getErrorMessage(err, "Analytics gagal dimuat."));
     } finally {
-      setLoading(false);
+      if (request === analyticsRequest.current) setLoading(false);
     }
   };
 
@@ -186,6 +194,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
     void load();
     // Initial load only; custom dates are applied explicitly to avoid RPC spam while typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { ++analyticsRequest.current; };
   }, []);
 
   const teacherRows = useMemo(() => {
@@ -462,6 +471,8 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                 <div>
                   <h2 className="font-black text-slate-900">Beban Operasional Guru</h2>
                   <p className="text-xs text-slate-500">Kategori: {absenceFilter === 'ALL' ? 'Semua Jenis' : absenceCategoryLabel(absenceFilter)}. JP ketidaktersediaan dan persentase mengikuti pilihan; guru dummy dikecualikan. Klik judul untuk mengurutkan (↑/↓).</p>
+                  <p className="mt-1 text-xs text-slate-500">Izin terlambat/pulang cepat: kejadian per tanggal, Total (Pribadi/Tugas), Lain = campuran/belum dikategorikan. Selalu semua kategori pada rentang yang dimuat; bukan presensi fisik. Hari REVIEW tidak dihitung.</p>
+                  {data.permissionPatternError && <p role="alert" className="mt-1 text-xs text-amber-800">Statistik pola izin belum tersedia: {data.permissionPatternError}</p>}
                 </div>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <div className="relative">
@@ -488,7 +499,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                   className="relative max-h-[min(58vh,520px)] overflow-auto overscroll-contain"
                   onScroll={onBodyTableScroll} onPointerDown={onTablePointerDown} onPointerMove={onTablePointerMove}
                   onPointerUp={finishTableDrag} onPointerCancel={finishTableDrag} onLostPointerCapture={finishTableDrag}>
-                <table ref={teacherTableRef} className="min-w-[1280px] w-full text-left text-xs">
+                <table ref={teacherTableRef} className="min-w-[1700px] w-full text-left text-xs">
                   <thead className="sticky top-0 z-30 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 shadow-sm">
                     <tr>
                       <th scope="col" aria-sort={teacherSort === 'name' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} className="sticky left-0 z-40 min-w-[205px] bg-slate-50 px-3 py-3 text-left shadow-[3px_0_7px_-5px_rgba(15,23,42,0.35)]">
@@ -503,6 +514,9 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                       {sortableHeading('Persentase JP Mengajar','teachingSharePct','JP mengajar efektif ÷ (JP mengajar efektif + JP izin) × 100%.')}
                       {sortableHeading('Persentase JP Mengajar (Non Tugas Sekolah)','nonSchoolDutyTeachingSharePct','Mengabaikan JP Tugas Sekolah pada denominator. JP mengajar efektif ÷ (JP mengajar efektif + JP izin pribadi + JP belum dikategorikan) × 100%. Hanya tugas sekolah tanpa JP lain = 100% menurut kebijakan, bukan kehadiran fisik. Tidak dipengaruhi pilihan Jenis Izin.')}
                       {sortableHeading('Persentase JP Tidak Mengajar','leaveSharePct','JP terdampak kategori terpilih ÷ (JP mengajar efektif + JP terdampak) × 100%.')}
+                      {sortableHeading('Izin Datang Terlambat (Pribadi/Tugas)','lateArrivalCount','Total kejadian izin awal hari, semua kategori; satu guru/tanggal.')}
+                      {sortableHeading('Izin Pulang Cepat (Pribadi/Tugas)','earlyDepartureCount','Total kejadian izin akhir hari, semua kategori; satu guru/tanggal.')}
+                      <th scope="col" className="min-w-[100px] px-3 py-3 text-center">Hari Perlu Review</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
@@ -516,9 +530,12 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                         <td className="px-3 py-3 text-center font-black text-emerald-700">{row.teachingSharePct == null ? '—' : `${row.teachingSharePct.toFixed(1)}%`}</td>
                         <td className="px-3 py-3 text-center font-black text-teal-700">{row.nonSchoolDutyTeachingSharePct == null ? '—' : `${row.nonSchoolDutyTeachingSharePct.toFixed(1)}%`}</td>
                         <td className="px-3 py-3 text-center font-black text-rose-700">{row.leaveSharePct == null ? '—' : `${row.leaveSharePct.toFixed(1)}%`}</td>
+                        <td className="px-3 py-3 text-center font-bold text-amber-800">{formatPermissionEventCounts(row.permissionPatterns?.late)}</td>
+                        <td className="px-3 py-3 text-center font-bold text-indigo-700">{formatPermissionEventCounts(row.permissionPatterns?.early)}</td>
+                        <td className="px-3 py-3 text-center text-slate-600">{row.permissionPatterns?.reviewDays ?? '—'}</td>
                       </tr>
                     ))}
-                    {teacherRows.length === 0 && <tr><td colSpan={8} className="px-4 py-10 text-center text-slate-400">Tidak ada guru yang cocok dengan pencarian.</td></tr>}
+                    {teacherRows.length === 0 && <tr><td colSpan={11} className="px-4 py-10 text-center text-slate-400">Tidak ada guru yang cocok dengan pencarian.</td></tr>}
                   </tbody>
                 </table>
                 </div>
