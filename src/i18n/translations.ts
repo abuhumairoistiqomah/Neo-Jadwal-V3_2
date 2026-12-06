@@ -10,6 +10,21 @@ export const supportedLocales = ['id', 'en', 'ar'] as const;
 // Dedicated dictionaries make completeness reviews deterministic and prevent
 // locale changes from touching database values or business rules.
 export const en: Record<string, string> = {
+  "Ajukan izin dengan hubungi manajemen via WA": "Request leave by contacting management via WhatsApp",
+  "Pengajuan dicatat sebelum WhatsApp dibuka.": "The request is recorded before WhatsApp opens.",
+  "Pengajuan izin sebelumnya ditolak": "Previous leave request rejected",
+  "Silakan ajukan kembali dengan menghubungi manajemen.": "Please resubmit by contacting management.",
+  "Pengajuan ulang sedang diproses.": "Your renewed request is being reviewed.",
+  "Menunggu Persetujuan Manajemen": "Awaiting management approval",
+  "Pengajuan telah tercatat. Pastikan pesan WhatsApp sudah dikirim kepada manajemen. Izin belum disetujui.": "Your request is recorded. Make sure you send the WhatsApp message to management. Leave has not yet been approved.",
+  "Pengajuan Izin Disetujui": "Leave request approved",
+  "Alhamdulillah. Manajemen telah menyetujui pengajuan izin ustadz.": "Alhamdulillah. Management has approved Ustadz’s leave request.",
+  "Semoga Allah senantiasa memudahkan segala urusan ustadz, memberikan kesehatan dan kekuatan, sehingga dapat kembali menjalankan amanah dan bekerja seperti biasa pada hari berikutnya. Aamiin ya Rabbal alamin.": "May Allah ease Ustadz’s affairs, grant health and strength, and enable a return to duties as usual the next day. Ameen, Lord of the worlds.",
+  "Alhamdulillah. Manajemen telah menyetujui pengajuan izin ustadzah.": "Alhamdulillah. Management has approved Ustadzah’s leave request.",
+  "Semoga Allah senantiasa memudahkan segala urusan ustadzah, memberikan kesehatan dan kekuatan, sehingga dapat kembali menjalankan amanah dan bekerja seperti biasa pada hari berikutnya. Aamiin ya Rabbal alamin.": "May Allah ease Ustadzah’s affairs, grant health and strength, and enable a return to duties as usual the next day. Ameen, Lord of the worlds.",
+  "Alhamdulillah. Manajemen telah menyetujui pengajuan izin.": "Alhamdulillah. Management has approved the leave request.",
+  "Semoga Allah senantiasa memudahkan segala urusan, memberikan kesehatan dan kekuatan, sehingga dapat kembali menjalankan amanah dan bekerja seperti biasa pada hari berikutnya. Aamiin ya Rabbal alamin.": "May Allah ease all affairs, grant health and strength, and enable a return to duties as usual the next day. Ameen, Lord of the worlds.",
+  "Periksa Status": "Check status",
   "Kelompok sesi": "Session group",
   "Gunakan panel jam Ikhwan dan Akhwat untuk mengubah waktu sesi ini.": "Use the group timing panel to change this session’s times.",
   "Simpan jam Ikhwan dan Akhwat": "Save Ikhwan and Akhwat times",
@@ -797,6 +812,21 @@ export const en: Record<string, string> = {
 };
 
 export const ar: Record<string, string> = {
+  "Ajukan izin dengan hubungi manajemen via WA": "قدّم طلب الإذن بالتواصل مع الإدارة عبر واتساب",
+  "Pengajuan dicatat sebelum WhatsApp dibuka.": "يُسجّل الطلب قبل فتح واتساب.",
+  "Pengajuan izin sebelumnya ditolak": "رُفض طلب الإذن السابق",
+  "Silakan ajukan kembali dengan menghubungi manajemen.": "يرجى إعادة الطلب بالتواصل مع الإدارة.",
+  "Pengajuan ulang sedang diproses.": "تجري مراجعة طلبك الجديد.",
+  "Menunggu Persetujuan Manajemen": "بانتظار موافقة الإدارة",
+  "Pengajuan telah tercatat. Pastikan pesan WhatsApp sudah dikirim kepada manajemen. Izin belum disetujui.": "تم تسجيل الطلب. تأكد من إرسال رسالة واتساب إلى الإدارة. لم تتم الموافقة على الإذن بعد.",
+  "Pengajuan Izin Disetujui": "تمت الموافقة على طلب الإذن",
+  "Alhamdulillah. Manajemen telah menyetujui pengajuan izin ustadz.": "الحمد لله، وافقت الإدارة على طلب إذن الأستاذ.",
+  "Semoga Allah senantiasa memudahkan segala urusan ustadz, memberikan kesehatan dan kekuatan, sehingga dapat kembali menjalankan amanah dan bekerja seperti biasa pada hari berikutnya. Aamiin ya Rabbal alamin.": "نسأل الله أن ييسر أمور الأستاذ، وأن يمنح الصحة والقوة للعودة إلى أداء الأمانة والعمل كالمعتاد في اليوم التالي. آمين يا رب العالمين.",
+  "Alhamdulillah. Manajemen telah menyetujui pengajuan izin ustadzah.": "الحمد لله، وافقت الإدارة على طلب إذن الأستاذة.",
+  "Semoga Allah senantiasa memudahkan segala urusan ustadzah, memberikan kesehatan dan kekuatan, sehingga dapat kembali menjalankan amanah dan bekerja seperti biasa pada hari berikutnya. Aamiin ya Rabbal alamin.": "نسأل الله أن ييسر أمور الأستاذة، وأن يمنح الصحة والقوة للعودة إلى أداء الأمانة والعمل كالمعتاد في اليوم التالي. آمين يا رب العالمين.",
+  "Alhamdulillah. Manajemen telah menyetujui pengajuan izin.": "الحمد لله، وافقت الإدارة على طلب الإذن.",
+  "Semoga Allah senantiasa memudahkan segala urusan, memberikan kesehatan dan kekuatan, sehingga dapat kembali menjalankan amanah dan bekerja seperti biasa pada hari berikutnya. Aamiin ya Rabbal alamin.": "نسأل الله تيسير الأمور ومنح الصحة والقوة للعودة إلى أداء الأمانة والعمل كالمعتاد في اليوم التالي. آمين يا رب العالمين.",
+  "Periksa Status": "تحقق من الحالة",
   "Kelompok sesi": "مجموعة الجلسة",
   "Gunakan panel jam Ikhwan dan Akhwat untuk mengubah waktu sesi ini.": "استخدم لوحة أوقات المجموعات لتعديل وقت هذه الجلسة.",
   "Simpan jam Ikhwan dan Akhwat": "حفظ أوقات الإخوة والأخوات",

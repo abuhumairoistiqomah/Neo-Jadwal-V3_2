@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {examLeaveApprovedCopy} from '../domain/examLeave';
+import {en,ar,tr} from '../i18n/translations';
+const ui=readFileSync('src/components/ExamLeaveWorkspace.tsx','utf8');
+test('male teacher receives ustadz in confirmation and prayer',()=>{for(const v of Object.values(examLeaveApprovedCopy('IKHWAN'))){assert.match(v,/\bustadz\b/);assert.doesNotMatch(v,/ustadzah|\banda\b/i);}});
+test('female teacher receives ustadzah in confirmation and prayer',()=>{for(const v of Object.values(examLeaveApprovedCopy('AKHWAT'))){assert.match(v,/\bustadzah\b/);assert.doesNotMatch(v,/\bustadz\b|\banda\b/i);}});
+test('unknown gender is neutral; no name inference',()=>{for(const g of [null,undefined,'UNKNOWN','Aisyah'])for(const v of Object.values(examLeaveApprovedCopy(g)))assert.doesNotMatch(v,/ustadz|\banda\b/i);});
+test('gender whitespace and casing are normalized',()=>{assert.deepEqual(examLeaveApprovedCopy(' ikhwan '),examLeaveApprovedCopy('IKHWAN'));assert.deepEqual(examLeaveApprovedCopy('akhwat'),examLeaveApprovedCopy('AKHWAT'));});
+test('all approval variants translated in both languages',()=>{for(const g of ['IKHWAN','AKHWAT',null])for(const v of Object.values(examLeaveApprovedCopy(g))){assert.ok(en[v]);assert.ok(ar[v]);assert.equal(tr(v,'id'),v);assert.notEqual(tr(v,'en'),v);assert.notEqual(tr(v,'ar'),v);}});
+test('UI derives salutation from selected teacher directory and uses both copy fields',()=>{assert.match(ui,/examLeaveApprovedCopy\(selectedIdentity\?\.gender\)/);assert.match(ui,/<T>\{approvedCopy.confirmation\}<\/T>/);assert.match(ui,/<T>\{approvedCopy.dua\}<\/T>/);assert.doesNotMatch(ui,/\bAnda\b/);});
