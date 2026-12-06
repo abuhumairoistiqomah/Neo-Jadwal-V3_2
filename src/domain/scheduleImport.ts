@@ -22,6 +22,7 @@ export interface ScheduleImportClassMaster {
   id: string;
   code: string;
   display_name: string;
+  gender?: string | null;
   is_active?: boolean;
 }
 

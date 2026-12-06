@@ -1,6 +1,6 @@
 import type {ExamCalendarSession,ExamIdentity} from './examSchedule';
 export interface EditableExamSlot {supervisor_no?:1|2;session_code:string;room_code:string;teacher_id:string|null;subjects:{class_id:string;subject:string}[]}
-export interface ExamEditDay {supervisor_schema?:2;updated_at:string;sessions:ExamCalendarSession[];rooms:string[];teachers:ExamIdentity[];room_classes:{room_code:string;id:string;name:string}[];slots:EditableExamSlot[]}
+export interface ExamEditDay {timing_overlay_schema?:1;supervisor_schema?:2;updated_at:string;sessions:ExamCalendarSession[];rooms:string[];teachers:ExamIdentity[];room_classes:{room_code:string;id:string;name:string;group?:'I'|'A'|null}[];controls?:{id:string;session_code:string;area:string;teacher_name:string;group:'I'|'A'|null}[];protected_sessions?:string[];slots:EditableExamSlot[]}
 export type ExamMaintenanceAction='EVENT_DELETE'|'LEAVE_EDIT'|'LEAVE_DELETE'|'LEAVE_DECIDE'|'SESSION_SAVE'|'SESSION_DELETE'|'SLOT_SAVE'|'SLOT_DELETE';
 export function examLeaveCardClass(status:string):string{return status==='APPROVED'?'bg-emerald-50 border-emerald-200':status==='REJECTED'?'bg-rose-50 border-rose-200':'bg-white border-slate-200';}
 export function validSessionTime(start:string,end:string):boolean{return /^([01]\d|2[0-3]):[0-5]\d$/.test(start)&&/^([01]\d|2[0-3]):[0-5]\d$/.test(end)&&start<end;}

@@ -1,3 +1,4 @@
+import {formatExamDate} from '../domain/examDateDisplay';
 import { maintainExam } from '../infrastructure/repositories/examMaintenanceRepository';
 import { ExamDataReadiness } from './ExamDataReadiness';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -11,7 +12,7 @@ const emptyDraft = (): ExamEventDraft => ({ title:'', date_start:getSchoolTodayI
 const field = 'w-full min-w-0 rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white';
 const isStaff = async () => Boolean((await getCurrentUserContext())?.roles.some(r=>r==='ADMIN'||r==='WAKASEK'));
 export function ExamPeriodAdmin() {
-  const {t}=useLanguage();
+  const {t,language}=useLanguage();
   const repo=useMemo(()=>new ExamFoundationRepository(),[]);
   const [events,setEvents]=useState<ExamEvent[]>([]);
   const [draft,setDraft]=useState<ExamEventDraft>(emptyDraft);
@@ -52,12 +53,12 @@ export function ExamPeriodAdmin() {
       <form onSubmit={save} className="space-y-3">
         <h3 className="font-bold"><T>{draft.id?'Edit draft ujian':'Buat draft ujian'}</T></h3>
         <label className="block text-sm font-semibold"><T>Nama periode ujian</T><input className={field} required maxLength={160} value={draft.title} onChange={e=>setDraft(v=>({...v,title:e.target.value}))}/></label>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="text-sm font-semibold"><T>Tanggal mulai</T><input className={field} type="date" required value={draft.date_start} onChange={e=>setDraft(v=>({...v,date_start:e.target.value}))}/></label><label className="text-sm font-semibold"><T>Tanggal selesai</T><input className={field} type="date" required min={draft.date_start} value={draft.date_end} onChange={e=>setDraft(v=>({...v,date_end:e.target.value}))}/></label></div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="text-sm font-semibold"><T>Tanggal mulai</T><input className={field} type="date" required value={draft.date_start} onChange={e=>setDraft(v=>({...v,date_start:e.target.value}))}/>{draft.date_start&&<span className="block mt-1 text-xs font-normal text-slate-600 break-words">{formatExamDate(draft.date_start,language)}</span>}</label><label className="text-sm font-semibold"><T>Tanggal selesai</T><input className={field} type="date" required min={draft.date_start} value={draft.date_end} onChange={e=>setDraft(v=>({...v,date_end:e.target.value}))}/>{draft.date_end&&<span className="block mt-1 text-xs font-normal text-slate-600 break-words">{formatExamDate(draft.date_end,language)}</span>}</label></div>
         <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy||!examDraftValid(draft)} className="rounded-xl bg-slate-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-40"><T>Simpan draft</T></button><button type="button" disabled={busy} onClick={()=>setDraft(emptyDraft())} className="rounded-xl border px-4 py-2 text-sm"><T>Batal</T></button></div>
       </form>
       <h3 className="font-bold"><T>Daftar periode ujian</T></h3>
       {!events.length&&<p className="text-sm text-slate-500"><T>Belum ada periode ujian.</T></p>}
-      {events.slice(0,100).map(event=><div key={event.id} className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><p className="font-semibold break-words">{event.title}</p><p className="text-xs text-slate-500">{event.date_start} – {event.date_end} · {event.status}</p></div>{event.status==='DRAFT'&&<div className="flex gap-2"><button type="button" disabled={busy} onClick={()=>{setDraft(event);setMessage('');}} className="rounded-lg border px-3 py-2 text-sm"><T>Edit</T></button><button type="button" disabled={busy} onClick={()=>void archive(event)} className="rounded-lg border text-red-800 px-3 py-2 text-sm"><T>Arsipkan</T></button></div>}</div>)}
+      {events.slice(0,100).map(event=><div key={event.id} className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><p className="font-semibold break-words">{event.title}</p><p className="text-xs text-slate-500">{formatExamDate(event.date_start,language)} – {formatExamDate(event.date_end,language)} · {event.status}</p></div>{event.status==='DRAFT'&&<div className="flex gap-2"><button type="button" disabled={busy} onClick={()=>{setDraft(event);setMessage('');}} className="rounded-lg border px-3 py-2 text-sm"><T>Edit</T></button><button type="button" disabled={busy} onClick={()=>void archive(event)} className="rounded-lg border text-red-800 px-3 py-2 text-sm"><T>Arsipkan</T></button></div>}</div>)}
       {events.length>100&&<p className="text-xs text-slate-500"><T>Menampilkan 100 periode terbaru.</T></p>}
     </>}
   </section>;

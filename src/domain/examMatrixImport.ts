@@ -1,3 +1,4 @@
+import {examClassSuffix,examSessionBase,examSessionGroup,examSessionCompatible,examTimeOverlap,validExamSessionCode,examSessionDisplay} from './examSessionGroups';
 import type { ExamDraftData, ExamSession } from './examData';
 import { validExamDate, type ExamEvent } from './examFoundation';
 import { normalizeImportKey, normalizeImportClassKey, type ScheduleImportTeacherMaster, type ScheduleImportClassMaster, type ScheduleImportTeacherAlias } from './scheduleImport';
@@ -55,7 +56,7 @@ function expandClassGroup(value:string,room?:MatrixRoom):string[]{
 const classLike=(x:string)=>/^0*\d+\s+(?:INTER|AE|MQ)\b/i.test(x);
 const localClassKey=(x:string)=>klass(x).replace(/\bint\b/g,'inter').replace(/(\d)(?=(?:inter|ae|mq)\b)/g,'$1 ').replace(/\bi ikhwan$/,'i').replace(/\ba akhwat$/,'a').replace(/\bikhwan$/,'i').replace(/\bakhwat$/,'a');
 const errorValue=(s:string)=>/^#(?:REF!|N\/A|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!|SPILL!|CALC!|ERROR!)/i.test(s);
-const timeRange=/^(?:(HR|HOMEROOM|S[1-9]\d?)\s*[: ]\s*)?(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})$/i;
+const timeRange=/^(?:(HR|HOMEROOM|S[1-9]\d?(?:[IA]|\s+(?:IKHWAN|AKHWAT))?)\s*[: ]\s*)?(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})$/i;
 function time(h:string,m:string){return +h<24&&+m<60?`${h.padStart(2,'0')}:${m}`:'';}
 
 /** Reads quoted TSV from Excel/Sheets, including multiline cells. */
@@ -112,9 +113,9 @@ export function parseExamMatrix(matrix:unknown[][]):ExamMatrix {
     if(!m){err(address(r,dayCol),'Invalid or missing session time.');continue;}
     const start=time(m[2],m[3]),end=time(m[4],m[5]);
     if(!start||!end||start>=end){err(address(r,dayCol),'Invalid session time range.');continue;}
-    const prefix=m[1]?.toUpperCase(); const code=prefix==='HR'||prefix==='HOMEROOM'?'HR':prefix||`S${++seq}`;
-    if(/^S\d+$/.test(code))seq=Math.max(seq,Number(code.slice(1)));
-    if(!/^HR$|^S[1-9]\d?$/.test(code)){err(address(r,dayCol),'Session code exceeds S99.');continue;}
+    const prefix=m[1]?.toUpperCase().replace(/\s+IKHWAN$/,'I').replace(/\s+AKHWAT$/,'A'); const code=prefix==='HR'||prefix==='HOMEROOM'?'HR':prefix||`S${++seq}`;
+    if(code!=='HR')seq=Math.max(seq,Number(examSessionBase(code).slice(1)));
+    if(!validExamSessionCode(code)){err(address(r,dayCol),'Session code exceeds S99.');continue;}
     const assignments:MatrixSession['assignments']=[];
     for(let c=dayCol+1;c<row.length;c++){
       if(!row[c])continue;
@@ -220,7 +221,7 @@ export function splitExamSupervisors(raw:string,known:(token:string)=>boolean):s
 }
 export function resolveExamMatrix(matrix:ExamMatrix,event:ExamEvent,dates:Record<string,string>,master:ExamImportMaster,mappings:ExamMappings):MatrixResolution {
   const controlling:NonNullable<ExamDraftData['controlling']>=[];
-  const payload:ExamDraftData={supervisor_schema:2,sessions:[],rooms:[],room_classes:[],slots:[],subjects:[],controlling};
+  const payload:ExamDraftData={split_session_schema:1,supervisor_schema:2,sessions:[],rooms:[],room_classes:[],slots:[],subjects:[],controlling};
   const issues=[...matrix.issues],needs=new Map<string,MappingNeed>(),preview:MatrixPreviewRow[]=[];
   const err=(cell:string,message:string)=>issues.push({cell,message,severity:'ERROR'});
   const teachers=master.teachers.filter(x=>x.is_active===true),classes=master.classes.filter(x=>x.is_active===true);
@@ -255,7 +256,7 @@ export function resolveExamMatrix(matrix:ExamMatrix,event:ExamEvent,dates:Record
     for(const s of day.sessions){
       const key=JSON.stringify([date,s.code]);
       if(sessionKeys.has(key)){err(day.id,`Duplicate session ${s.code}.`);continue;}sessionKeys.add(key);
-      if(payload.sessions.some(x=>x.exam_date===date&&x.start_time<s.end&&s.start<x.end_time))err(day.id,`Overlapping session ${s.code}.`);
+      if(payload.sessions.some(x=>x.exam_date===date&&!examSessionCompatible(x,{session_code:s.code,start_time:s.start,end_time:s.end})))err(day.id,`Overlapping or mixed shared/split session ${s.code}.`);
       const session:ExamSession={exam_date:date,session_code:s.code,start_time:s.start,end_time:s.end};payload.sessions.push(session);
       for(const a of s.assignments){
         try{
@@ -272,7 +273,7 @@ export function resolveExamMatrix(matrix:ExamMatrix,event:ExamEvent,dates:Record
               if(id){const k=JSON.stringify([date,s.code,id]);if(teacherSlots.has(k))err(a.cell,`Teacher double-booked (controlling): ${token} — ${teacherSlots.get(k)} & ${a.cell}`);else teacherSlots.set(k,a.cell);controlling.push({exam_date:date,session_code:s.code,teacher_id:id,area:a.room.controlArea});}
               names.push(id?(teachers.find(t=>t.id===id)?.full_name||token):`? ${token}`);
             }
-            preview.push({cell:a.cell,date,session:`${s.code} · ${s.start}–${s.end}`,room:`${a.room.code} — ${a.room.controlArea}`,teacher:names.join(' + '),participants:[],raw:a.raw,dutyKind:'CONTROLLING'});
+            preview.push({cell:a.cell,date,session:`${examSessionDisplay(s.code)} · ${s.start}–${s.end}`,room:`${a.room.code} — ${a.room.controlArea}`,teacher:names.join(' + '),participants:[],raw:a.raw,dutyKind:'CONTROLLING'});
             continue;
           }
           const knownTeacher=(token:string)=>teacherIndex.has(teacherKey(token))||Object.prototype.hasOwnProperty.call(mappings.teacher,teacherKey(token));
@@ -300,15 +301,27 @@ export function resolveExamMatrix(matrix:ExamMatrix,event:ExamEvent,dates:Record
           })){
             const cid=resolve('class',p.token,a.cell);const className=cid?classes.find(c=>c.id===cid)?.display_name||p.token:p.token;participants.push(`${className} — ${p.subject}`);
             if(!cid)continue;
+            if(examSessionGroup(s.code)!=='SHARED'&&!classes.some(c=>c.id===cid&&examClassSuffix(c.gender,c.display_name,c.code)===s.code.slice(-1))){err(a.cell,`Class gender must match ${examSessionGroup(s.code)}: ${className}`);continue;}
             if(!roomIds.get(a.room.code)?.has(cid)){err(a.cell,`Class not in this room header: ${p.token}`);continue;}
             if(local.has(cid)){err(a.cell,`Class listed twice in the same room/session: ${p.token}`);continue;}local.add(cid);
             const subject=p.subject.trim(),k=JSON.stringify([date,s.code,cid]);const previous=classSubjects.get(k);
             if(previous&&previous.subject.toLowerCase()!==subject.toLowerCase())err(a.cell,`Different subjects for split class: ${p.token} — ${previous.cell}: ${previous.subject} vs ${a.cell}: ${subject}`);
             if(!previous)classSubjects.set(k,{subject,cell:a.cell});payload.subjects.push({...sk,class_id:cid,subject});
           }
-          preview.push({cell:a.cell,date,session:`${s.code} · ${s.start}–${s.end}`,room:a.room.code,teacher:names.join(' + '),participants,raw:a.raw});
+          preview.push({cell:a.cell,date,session:`${examSessionDisplay(s.code)} · ${s.start}–${s.end}`,room:a.room.code,teacher:names.join(' + '),participants,raw:a.raw});
         }catch(e){err(a.cell,e instanceof Error?e.message:String(e));}
       }
+    }
+  }
+  const timed=new Map(payload.sessions.map(s=>[JSON.stringify([s.exam_date,s.session_code]),s]));
+  const duties=[...payload.slots.map(x=>({...x,room:x.room_code})),...controlling.map(x=>({...x,room:''}))];
+  const prior=new Map<string,typeof duties>();
+  for(const duty of duties){
+    const session=timed.get(JSON.stringify([duty.exam_date,duty.session_code]));if(!session)continue;
+    const keys=[...(duty.teacher_id?[`teacher:${duty.teacher_id}`]:[]),...(duty.room?[`room:${duty.room}`]:[])];
+    for(const identity of keys){const key=JSON.stringify([duty.exam_date,identity]);const old=prior.get(key)||[];
+      for(const other of old){if(other.session_code===duty.session_code)continue;const otherTime=timed.get(JSON.stringify([other.exam_date,other.session_code]));if(otherTime&&examTimeOverlap(session,otherTime)){const row=preview.find(r=>r.date===duty.exam_date&&r.session.startsWith(examSessionDisplay(duty.session_code)+' ·')&&(duty.room?r.room===duty.room:r.dutyKind==='CONTROLLING'));err(row?.cell||duty.exam_date,`Overlapping duties: ${other.session_code} / ${duty.session_code} (${identity.startsWith('room:')?duty.room:teachers.find(t=>t.id===duty.teacher_id)?.full_name||duty.teacher_id}).`);break;}}
+      old.push(duty);prior.set(key,old);
     }
   }
   if(!payload.slots.some(s=>s.session_code!=='HR'))err('ori','No resolved exam slots.');

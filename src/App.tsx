@@ -68,6 +68,7 @@ const ExamCommitteeWorkspace = lazy(() => import("./components/ExamCommitteeWork
 const ExamAnalyticsWorkspace = lazy(() => import("./components/ExamAnalyticsWorkspace").then(m => ({ default: m.ExamAnalyticsWorkspace })));
 const ExamLogWorkspace = lazy(() => import("./components/ExamLogWorkspace").then(m => ({ default: m.ExamLogWorkspace })));
 const ExamBadalWorkspace = lazy(() => import("./components/ExamBadalWorkspace").then(m => ({ default: m.ExamBadalWorkspace })));
+const ExamSupervisorBroadcastWorkspace = lazy(() => import("./components/ExamSupervisorBroadcastWorkspace").then(m => ({ default: m.ExamSupervisorBroadcastWorkspace })));
 const ExamScheduleWorkspace = lazy(() => import("./components/ExamScheduleWorkspace").then(m => ({ default: m.ExamScheduleWorkspace })));
 const ExamLeaveWorkspace = lazy(() => import("./components/ExamLeaveWorkspace").then(m => ({ default: m.ExamLeaveWorkspace })));
 const ExamFoundationAdmin = lazy(() => import("./components/ExamFoundationAdmin").then(m => ({ default: m.ExamFoundationAdmin })));
@@ -125,7 +126,7 @@ export default function App() {
   const contextRequest = useRef(0);
   const lastContextRead = useRef(0);
   const pageRef = useRef(activePage); pageRef.current = activePage;
-  const examAdminPage = activePage === "exam-controlling" || activePage === "exam-committee" || activePage === "exam-analytics" || activePage === "exam-log" || activePage === "exam-badal" || activePage === "exam-availability" || activePage === "exam-periods" || activePage === "exam-import" || activePage === "exam-leave-approval";
+  const examAdminPage = activePage === "exam-supervisor-broadcast" || activePage === "exam-controlling" || activePage === "exam-committee" || activePage === "exam-analytics" || activePage === "exam-log" || activePage === "exam-badal" || activePage === "exam-availability" || activePage === "exam-periods" || activePage === "exam-import" || activePage === "exam-leave-approval";
   const needsRegular = !examMode && !examAdminPage && activePage !== "exam-leave";
   const switchContext = (next: boolean) => {
     if (examMode === next && !examAdminPage) return;
@@ -200,7 +201,7 @@ export default function App() {
   useEffect(() => {
     void reloadExamContext();
     const published = () => { void reloadExamContext(); setExamRefresh(v=>v+1); };
-    const visible = () => { if(document.visibilityState === "visible" && Date.now()-lastContextRead.current>=60_000) { void reloadExamContext(); if(isExamPage(pageRef.current)) setExamRefresh(v=>v+1); } };
+    const visible = () => { if(document.visibilityState === "visible" && Date.now()-lastContextRead.current>=60_000) { void reloadExamContext(); if(isExamPage(pageRef.current)||pageRef.current==="exam-supervisor-broadcast") setExamRefresh(v=>v+1); } };
     window.addEventListener(EXAM_CONTEXT_CHANGED,published);
     document.addEventListener("visibilitychange",visible);
     return () => { ++contextRequest.current; window.removeEventListener(EXAM_CONTEXT_CHANGED,published); document.removeEventListener("visibilitychange",visible); };
@@ -377,7 +378,7 @@ export default function App() {
     clearRuntimeSnapshot();
     setIsAdmin(false);
     setIsExamCommittee(false);
-    if (isExamCommittee) setActivePage(examMode ? "exam-dashboard" : "dashboard");
+    if (isExamCommittee || activePage === "exam-supervisor-broadcast") setActivePage(examMode ? "exam-dashboard" : "dashboard");
     setAdminUser(null);
     setScheduleEditorState(null);
     setCalendarAuthEpoch(v => v + 1); // purge privileged calendar component state after sign-out
@@ -619,6 +620,7 @@ export default function App() {
 
   const examNavItems = [
     {id: "exam-dashboard", label: "Dashboard Ujian", icon: Home, adminOnly: false, section: undefined},
+    {id: "exam-supervisor-broadcast", label: "List Pengawas Hari Ini", icon: ClipboardList, adminOnly: true, section: undefined},
     {id: "exam-personal", label: "Jadwal Pribadi (Ujian)", icon: Calendar, adminOnly: false, section: "Jadwal"},
     {id: "exam-class", label: "Jadwal Kelas (Ujian)", icon: Layers, adminOnly: false, section: undefined},
     {id: "exam-room", label: "Jadwal Ruangan (Ujian)", icon: Building2, adminOnly: false, section: undefined},
@@ -1001,6 +1003,7 @@ export default function App() {
             )}
             {!contextReady||!authReady ? <p role="status"><T>Memuat halaman…</T></p> : null}
             {contextError&&<div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 break-words"><T>Informasi periode ujian belum dapat dimuat.</T> {contextError}</div>}
+            {contextReady&&authReady&&!contextError&&activePage === "exam-supervisor-broadcast" && ((isAdmin || isExamCommittee) ? <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamSupervisorBroadcastWorkspace events={examEvents} today={schoolToday} refresh={examRefresh}/></Suspense> : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}
             {contextReady&&authReady&&isExamPage(activePage)&&!contextError&&<Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamScheduleWorkspace page={activePage} events={examEvents} today={schoolToday} refresh={examRefresh} selectedTeacher={selectedTeacher} onTeacher={setSelectedTeacher} isAdmin={isAdmin}/></Suspense>}
             {contextReady&&authReady&&!contextError&&(activePage === "exam-leave" || activePage === "exam-leave-approval") && (activePage === "exam-leave-approval" && !isAdmin ? <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/> : <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><React.Fragment key={activePage}><ExamLeaveWorkspace approval={activePage === "exam-leave-approval"} events={examEvents} today={schoolToday} selectedTeacher={selectedTeacher} onTeacher={setSelectedTeacher} onChanged={()=>setExamRefresh(v=>v+1)}/></React.Fragment></Suspense>)}
             {contextReady&&authReady&&!contextError&&activePage === "exam-controlling" && (isAdmin ? <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamControllingWorkspace events={examEvents} today={schoolToday}/></Suspense> : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}

@@ -157,6 +157,7 @@ export type ActivePage =
   | "schedule-control-center"
   | "exam-periods"
   | "exam-import"
+  | "exam-supervisor-broadcast"
   | "exam-dashboard"
   | "exam-personal"
   | "exam-class"

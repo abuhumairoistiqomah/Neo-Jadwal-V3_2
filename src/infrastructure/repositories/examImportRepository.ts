@@ -7,7 +7,7 @@ export async function loadExamImportMaster():Promise<ExamImportMaster>{
   const client=requireSupabaseClient();
   const [teachers,classes,aliases]=await Promise.all([
     fetchAllSupabasePages<ScheduleImportTeacherMaster>((from,to)=>client.from('teachers').select('id,full_name,short_name,legacy_name,is_active').eq('is_active',true).order('id').range(from,to),'Exam teachers'),
-    fetchAllSupabasePages<ScheduleImportClassMaster>((from,to)=>client.from('classes').select('id,code,display_name,is_active').eq('is_active',true).order('id').range(from,to),'Exam classes'),
+    fetchAllSupabasePages<ScheduleImportClassMaster>((from,to)=>client.from('classes').select('id,code,display_name,gender,is_active').eq('is_active',true).order('id').range(from,to),'Exam classes'),
     fetchAllSupabasePages<ScheduleImportTeacherAlias>((from,to)=>client.from('schedule_teacher_aliases').select('alias,teacher_id').order('alias').order('teacher_id').range(from,to),'Exam aliases'),
   ]);
   if(!teachers.length||!classes.length)throw new Error('Active teacher/class master unavailable.');

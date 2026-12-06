@@ -10,6 +10,29 @@ export const supportedLocales = ['id', 'en', 'ar'] as const;
 // Dedicated dictionaries make completeness reviews deterministic and prevent
 // locale changes from touching database values or business rules.
 export const en: Record<string, string> = {
+  "Kelompok sesi": "Session group",
+  "Gunakan panel jam Ikhwan dan Akhwat untuk mengubah waktu sesi ini.": "Use the group timing panel to change this session’s times.",
+  "Simpan jam Ikhwan dan Akhwat": "Save Ikhwan and Akhwat times",
+  "Edit jam Ikhwan dan Akhwat": "Edit Ikhwan and Akhwat times",
+  "Sesi ini memiliki histori izin atau Badal. Izin dan Badal tetap terhubung ke sesi yang sama.": "This session has leave or substitute history. Their session links remain unchanged.",
+  "Gunakan template Excel biasa. Atur jam Ikhwan dan Akhwat melalui Edit Jadwal Ujian. Jam kelompok yang sudah dikonfigurasi dipertahankan saat impor ulang tanggal yang sama.": "Use the standard Excel template. Set group times in Edit Exam Schedule. Configured group times are retained when reimporting the same date.",
+  "Pisahkan sesi Ikhwan dan Akhwat": "Split Ikhwan and Akhwat sessions",
+  "Kelompok ruangan mengikuti kelas peserta. Template Excel tetap sama; kedua jam disimpan dalam satu transaksi.": "Room groups follow the participating classes. The Excel template stays the same; both times are saved in one transaction.",
+  "Migration split session belum tersedia.": "Split session migration is not installed.",
+  "Sesi ini memiliki histori izin atau Badal. Pemisahan identitas sesi memerlukan migrasi histori khusus.": "This session has leave or substitute history. Splitting its identity requires explicit history migration.",
+  "Kelompok kelas campuran atau tidak diketahui:": "Mixed or unknown class group:",
+  "Pilih kelompok controlling": "Choose controlling group",
+  "Simpan pemisahan sesi": "Save split session",
+  "Pisahkan sesi ini berdasarkan kelas peserta? Periksa jam, izin dan penugasan sebelum menyimpan.": "Split this session by participating classes? Review times, leave and assignments before saving.",
+
+  "List Pengawas Hari Ini": "Today’s invigilators",
+  "BC Badal Ujian": "Exam substitute broadcast",
+  "Sertakan rincian alasan izin dalam BC": "Include detailed leave reasons in the broadcast",
+  "Copy ke WA": "Copy to WhatsApp",
+  "Pesan disalin": "Message copied",
+  "Gagal menyalin. Salin teks secara manual.": "Copy failed. Copy the text manually.",
+  "Lihat controlling dan pengawas": "View controllers and invigilators",
+
   "menit": "minutes",
   "Exam changed; reload first": "Exam changed; reload first",
 
@@ -126,6 +149,7 @@ export const en: Record<string, string> = {
   "Impor draft dan publikasi jadwal tersedia.": "Draft import and schedule publication are available.",
   "Publikasi Jadwal Ujian": "Exam schedule publication",
   "Periksa bentrok KBM, izin, tugas dan ruangan sebelum publikasi. Pemeriksaan lintas konteks belum otomatis.": "Review teaching, leave, duty and room conflicts before publication. Cross-context checking is not yet automatic.",
+  "Periksa izin, tugas dan ruangan sebelum publikasi. Jadwal master KBM tidak menjadi acuan selama ujian.": "Review leave, duties and rooms before publication. The regular master timetable is not used during exams.",
   "Saya sudah memeriksa konflik lintas konteks.": "I have reviewed cross-context conflicts.",
   "Publikasikan Jadwal Ujian": "Publish exam schedule",
   "Publikasikan jadwal ujian? Draft tersimpan akan dikunci dan dapat dilihat semua pengguna.": "Publish exam schedule? The saved draft will be locked and visible to all users.",
@@ -745,6 +769,7 @@ export const en: Record<string, string> = {
   "Izin sebagian JP pada tanggal ini": "Partial-period leave on this date",
   "Restriksi reguler pada tanggal ini": "Regular substitute restriction on this date",
   "Kosong ujian belum tentu tersedia: indikasi jadwal master, izin sebagian JP dan restriksi perlu ditinjau. Periksa juga tugas sekolah dan gender.": "Free exam periods may not be available: review master timetable, partial-period leave and restrictions. Check school duties and gender requirements too.",
+  "Kosong ujian belum tentu tersedia: tinjau izin sebagian JP, restriksi, tugas sekolah dan gender. Jadwal master KBM tidak menjadi acuan selama ujian.": "Free exam slots do not guarantee availability: review partial-period leave, restrictions, school duties and gender. The regular master timetable is not used during exams.",
   "Nomor WA belum tersedia": "WhatsApp number unavailable",
   "Hubungi guru": "Contact teacher",
   "Hubungi pengawas asal": "Contact original invigilator",
@@ -772,6 +797,29 @@ export const en: Record<string, string> = {
 };
 
 export const ar: Record<string, string> = {
+  "Kelompok sesi": "مجموعة الجلسة",
+  "Gunakan panel jam Ikhwan dan Akhwat untuk mengubah waktu sesi ini.": "استخدم لوحة أوقات المجموعات لتعديل وقت هذه الجلسة.",
+  "Simpan jam Ikhwan dan Akhwat": "حفظ أوقات الإخوة والأخوات",
+  "Edit jam Ikhwan dan Akhwat": "تعديل أوقات الإخوة والأخوات",
+  "Sesi ini memiliki histori izin atau Badal. Izin dan Badal tetap terhubung ke sesi yang sama.": "لهذه الجلسة سجل إجازات أو إنابات. تبقى الروابط بالجلسة نفسها دون تغيير.",
+  "Gunakan template Excel biasa. Atur jam Ikhwan dan Akhwat melalui Edit Jadwal Ujian. Jam kelompok yang sudah dikonfigurasi dipertahankan saat impor ulang tanggal yang sama.": "استخدم قالب إكسل المعتاد. اضبط أوقات الإخوة والأخوات من تعديل جدول الاختبارات. تُحفظ أوقات المجموعات عند إعادة استيراد التاريخ نفسه.",
+  "Pisahkan sesi Ikhwan dan Akhwat": "فصل جلسات الإخوة والأخوات",
+  "Kelompok ruangan mengikuti kelas peserta. Template Excel tetap sama; kedua jam disimpan dalam satu transaksi.": "تتبع مجموعات القاعات صفوف المشاركين. يبقى قالب إكسل كما هو، ويُحفظ الوقتان في معاملة واحدة.",
+  "Migration split session belum tersedia.": "ترحيل تقسيم الجلسات غير مثبت.",
+  "Sesi ini memiliki histori izin atau Badal. Pemisahan identitas sesi memerlukan migrasi histori khusus.": "لهذه الجلسة سجل إجازات أو إنابات. يتطلب فصل هويتها ترحيلاً خاصاً للسجل.",
+  "Kelompok kelas campuran atau tidak diketahui:": "مجموعة صفوف مختلطة أو غير معروفة:",
+  "Pilih kelompok controlling": "اختر مجموعة المراقبة",
+  "Simpan pemisahan sesi": "حفظ تقسيم الجلسة",
+  "Pisahkan sesi ini berdasarkan kelas peserta? Periksa jam, izin dan penugasan sebelum menyimpan.": "هل تريد فصل هذه الجلسة حسب صفوف المشاركين؟ راجع الأوقات والإجازات والتكليفات قبل الحفظ.",
+
+  "List Pengawas Hari Ini": "قائمة مراقبي اليوم",
+  "BC Badal Ujian": "رسالة بدلاء الاختبار",
+  "Sertakan rincian alasan izin dalam BC": "تضمين تفاصيل أسباب الإذن في الرسالة",
+  "Copy ke WA": "نسخ إلى واتساب",
+  "Pesan disalin": "تم نسخ الرسالة",
+  "Gagal menyalin. Salin teks secara manual.": "تعذر النسخ. انسخ النص يدويًا.",
+  "Lihat controlling dan pengawas": "عرض المشرفين والمراقبين",
+
   "menit": "دقيقة",
   "Exam changed; reload first": "تم تعديل الاختبار؛ أعد تحميل البيانات أولاً",
 
@@ -888,6 +936,7 @@ export const ar: Record<string, string> = {
   "Impor draft dan publikasi jadwal tersedia.": "يتاح استيراد المسودة ونشر الجدول.",
   "Publikasi Jadwal Ujian": "نشر جدول الاختبارات",
   "Periksa bentrok KBM, izin, tugas dan ruangan sebelum publikasi. Pemeriksaan lintas konteks belum otomatis.": "راجع تعارضات التدريس والإجازات والمهام والغرف قبل النشر. التحقق بين السياقات ليس آلياً بعد.",
+  "Periksa izin, tugas dan ruangan sebelum publikasi. Jadwal master KBM tidak menjadi acuan selama ujian.": "راجع الإجازات والمهام والغرف قبل النشر. لا يعتمد جدول الدروس الأساسي أثناء الاختبارات.",
   "Saya sudah memeriksa konflik lintas konteks.": "راجعت التعارضات بين السياقات.",
   "Publikasikan Jadwal Ujian": "انشر جدول الاختبارات",
   "Publikasikan jadwal ujian? Draft tersimpan akan dikunci dan dapat dilihat semua pengguna.": "نشر جدول الاختبارات؟ ستُقفل المسودة المحفوظة وتتاح لجميع المستخدمين.",
@@ -1507,6 +1556,7 @@ export const ar: Record<string, string> = {
   "Izin sebagian JP pada tanggal ini": "إذن لبعض الحصص في هذا التاريخ",
   "Restriksi reguler pada tanggal ini": "قيود الإنابة في هذا التاريخ",
   "Kosong ujian belum tentu tersedia: indikasi jadwal master, izin sebagian JP dan restriksi perlu ditinjau. Periksa juga tugas sekolah dan gender.": "خلو جلسة الاختبار لا يعني التوفر: راجع الجدول الأساسي والأذونات الجزئية والقيود والمهام المدرسية ومتطلبات الجنس.",
+  "Kosong ujian belum tentu tersedia: tinjau izin sebagian JP, restriksi, tugas sekolah dan gender. Jadwal master KBM tidak menjadi acuan selama ujian.": "خلو جلسة الاختبار لا يعني التوفر: راجع الأذونات الجزئية والقيود والمهام المدرسية ومتطلبات الجنس. لا يعتمد جدول الدروس الأساسي أثناء الاختبارات.",
   "Nomor WA belum tersedia": "رقم واتساب غير متاح",
   "Hubungi guru": "تواصل مع المعلم",
   "Hubungi pengawas asal": "تواصل مع المراقب الأصلي",

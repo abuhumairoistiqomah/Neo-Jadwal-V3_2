@@ -7,7 +7,7 @@ export interface ExamRoomClass { room_code: string; class_id: string }
 export interface ExamSlot extends ExamSlotKey { teacher_id: string | null; supervisor_no?: 1|2 }
 export interface ExamSubject extends ExamSlotKey { class_id: string; subject: string }
 export interface ExamDraftControl extends ExamSessionKey { teacher_id: string; area: string }
-export interface ExamDraftData { supervisor_schema?: 2; controlling?: ExamDraftControl[]; sessions: ExamSession[]; rooms: ExamRoom[]; room_classes: ExamRoomClass[]; slots: ExamSlot[]; subjects: ExamSubject[] }
+export interface ExamDraftData { split_session_schema?: 1; supervisor_schema?: 2; controlling?: ExamDraftControl[]; sessions: ExamSession[]; rooms: ExamRoom[]; room_classes: ExamRoomClass[]; slots: ExamSlot[]; subjects: ExamSubject[] }
 export interface ExamDataSummary { supervisor_schema?: 2; import_dates?: string[]; controlling?: number; event_id: string; status: 'DRAFT'|'PUBLISHED'|'FINALIZED'; updated_at: string; sessions: number; rooms: number; exam_slots: number; assigned: number; waiting: number; subjects: number }
 export function countExamDraft(data: ExamDraftData) {
   const slots=data.slots.filter(s=>s.session_code!=='HR');

@@ -1,3 +1,4 @@
+import {examSessionDisplay} from './examSessionGroups';
 import {isExamLeaveRecords,type ExamLeaveRecord} from './examLeave';
 /** WhatsApp links use only validated stored numbers, never free-text URLs. */
 export function examWhatsAppUrl(phone:unknown,message:string):string|null {
@@ -7,7 +8,7 @@ export function examWhatsAppUrl(phone:unknown,message:string):string|null {
  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 export interface ExamLogLeave {id:string;name:string;phone:string|null;sessions:string[];status:string;reason:string;deleted:boolean;record?:ExamLeaveRecord}
-export interface ExamLogBadal {supervisor_no?:1|2;session:string;room:string;original:string|null;substitute:string;phone:string|null;original_phone:string|null;note:string;deleted:boolean;waiting:boolean;gender?:string;subjects?:{class_name:string;subject:string}[]}
+export interface ExamLogBadal {timing_code?:string;start_time?:string;end_time?:string;supervisor_no?:1|2;session:string;room:string;original:string|null;substitute:string;phone:string|null;original_phone:string|null;note:string;deleted:boolean;waiting:boolean;gender?:string;subjects?:{class_name:string;subject:string}[]}
 export interface ExamLogDay {leaves:ExamLogLeave[];badal:ExamLogBadal[]}
 export function isExamLogDay(value:unknown):value is ExamLogDay {
  if(!value||typeof value!=='object')return false;
@@ -20,7 +21,7 @@ export function isEditableExamLogDay(v:unknown,eventId:string,date:string):v is 
  if(!isExamLogDay(v))return false;const d=v as EditableExamLogDay;
  return d.event_id===eventId&&d.date===date&&typeof d.updated_at==='string'&&Number.isFinite(Date.parse(d.updated_at))&&d.leaves.every(l=>isExamLeaveRecords([l.record])&&l.record.id===l.id&&l.record.exam_date===date&&Boolean(l.record.teacher_id&&l.record.updated_at)&&l.record.status===l.status)&&d.badal.every(b=>typeof b.gender==='string'&&Array.isArray(b.subjects)&&b.subjects.every(s=>s&&typeof s.class_name==='string'&&typeof s.subject==='string'));
 }
-export function examSessionLabel(code:string):string{return code==='HR'?'Homeroom':`Sesi ${code.replace(/^S/,'')}`;}
+export function examSessionLabel(code:string):string{return examSessionDisplay(code);}
 export function buildExamManagementLeaveMessage(args:{reason:string;date:string;selected:string[];available:string[]}):string {
  const selected=[...new Set(args.selected)];const all=Boolean(args.date)&&args.available.length>0&&args.available.every(x=>selected.includes(x))&&selected.length===args.available.length;
  const duration=all?`1 hari penuh (${args.date})`:selected.length?`${selected.length} sesi (${selected.map(examSessionLabel).join(', ')}) pada ${args.date}`:`[Sebutkan sesi/durasi izin${args.date?' pada '+args.date:''}]`;
