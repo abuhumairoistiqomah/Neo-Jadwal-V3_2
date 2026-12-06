@@ -119,7 +119,7 @@ export const JamKosongIndividu: React.FC<JamKosongIndividuProps> = ({
   }, [freeSlots]);
 
   return (
-    <div className="space-y-6">
+    <div className="neo-schedule-page space-y-5">
       {/* Back Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
@@ -135,7 +135,7 @@ export const JamKosongIndividu: React.FC<JamKosongIndividuProps> = ({
       </div>
 
       {/* Main Panel */}
-      <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+      <div className="neo-schedule-surface bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
         
         {/* Switcher & Title */}
         <div className="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-gray-50">
@@ -209,27 +209,26 @@ export const JamKosongIndividu: React.FC<JamKosongIndividuProps> = ({
             {/* Filter Tabs by Day */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
               <span className="text-sm font-bold text-gray-700">Filter Berdasarkan Hari:</span>
-              <div className="flex flex-wrap gap-1 bg-gray-100 p-1 rounded-xl">
+              <div className="neo-schedule-tabs flex flex-wrap gap-1 bg-gray-100 p-1 rounded-xl">
                 <button
-                  id="tab-day-all"
+                  id="tab-day-all" aria-pressed={dayFilter === "Semua"}
                   onClick={() => setDayFilter("Semua")}
                   className={`text-xs font-semibold px-3.5 py-2 rounded-lg transition-all ${
                     dayFilter === "Semua" ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"
                   }`}
                 >
-                  Semua Hari
+                  <T>{"Semua hari"}</T>
                 </button>
                 {HARI_LIST.map(hari => (
                   <button
                     key={hari}
-                    id={`tab-day-${hari}`}
+                    id={`tab-day-${hari}`} aria-pressed={dayFilter === hari}
                     onClick={() => setDayFilter(hari)}
                     className={`text-xs font-semibold px-3.5 py-2 rounded-lg transition-all ${
                       dayFilter === hari ? "bg-white text-gray-900 shadow-sm" : "text-gray-500 hover:text-gray-800"
                     }`}
                   >
-                    {hari}
-                  </button>
+                    <T>{hari}</T>                  </button>
                 ))}
               </div>
             </div>

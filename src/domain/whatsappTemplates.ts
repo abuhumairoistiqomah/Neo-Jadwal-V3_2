@@ -150,3 +150,5 @@ export function buildManagementLeavePermissionMessage(args: {
     `Rincian berapa lama akan izin: ${duration}`,
   ].join("\n");
 }
+
+export const MANAGEMENT_LEAVE_WHATSAPP = "6281325245959";

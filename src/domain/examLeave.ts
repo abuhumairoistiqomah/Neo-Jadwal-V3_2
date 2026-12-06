@@ -1,0 +1,9 @@
+import type {ExamCalendarSession, PublicExamEvent} from './examSchedule';
+export type ExamLeaveCategory='PERSONAL'|'SCHOOL_DUTY';
+export type ExamLeaveDecision='APPROVED'|'REJECTED';
+export interface ExamLeaveInput {eventId:string;teacherId:string;date:string;sessions:string[];category:ExamLeaveCategory;reason:string}
+export interface ExamLeaveRecord {id:string;teacher_id?:string;updated_at?:string;teacher_name:string;exam_date:string;session_codes:string[];category:ExamLeaveCategory;reason:string;status:'PENDING'|ExamLeaveDecision;created_at:string;decided_at:string|null;decision_note:string|null;duties:{session_code:string;room_code:string}[]}
+export function validExamLeave(input:ExamLeaveInput,event:PublicExamEvent,calendar:ExamCalendarSession[],today:string):boolean {
+ return event.id===input.eventId&&event.status==='PUBLISHED'&&Boolean(input.teacherId)&&input.date>=today&&input.date>=event.date_start&&input.date<=event.date_end&&input.sessions.length>0&&new Set(input.sessions).size===input.sessions.length&&input.sessions.every(code=>calendar.some(s=>s.exam_date===input.date&&s.session_code===code))&&['PERSONAL','SCHOOL_DUTY'].includes(input.category)&&input.reason.trim().length>0&&input.reason.trim().length<=1000;
+}
+export function isExamLeaveRecords(value:unknown):value is ExamLeaveRecord[]{return Array.isArray(value)&&value.every((r:ExamLeaveRecord)=>r&&typeof r.id==='string'&&(r.updated_at===undefined||(typeof r.updated_at==='string'&&Number.isFinite(Date.parse(r.updated_at))))&&(r.teacher_id===undefined||typeof r.teacher_id==='string')&&typeof r.teacher_name==='string'&&typeof r.exam_date==='string'&&Array.isArray(r.session_codes)&&r.session_codes.every(s=>typeof s==='string')&&['PERSONAL','SCHOOL_DUTY'].includes(r.category)&&['PENDING','APPROVED','REJECTED'].includes(r.status)&&typeof r.reason==='string'&&Array.isArray(r.duties)&&r.duties.every(d=>d&&typeof d.session_code==='string'&&typeof d.room_code==='string'));}

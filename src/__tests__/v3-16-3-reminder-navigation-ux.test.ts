@@ -29,6 +29,7 @@ test('V3.16.3: every existing admin route is preserved and grouped logically', (
     'schedule-import', 'schedule-syaikh-import', 'schedule-incidental',
     'substitute-constraints', 'academic-calendar', 'operational-calendar', 'education-calendar-admin',
     'schedule-control-center', 'input-pengganti', 'log-pengganti', 'statistik',
+    'exam-periods', 'exam-import',
   ].sort());
   assert.equal(byId('approval-izin')?.section, 'Administrasi');
   // RC1.7.1 HF9: one term (Badal) for the substitute workflow.

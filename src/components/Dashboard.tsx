@@ -1,4 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { useDailyCalendarNotice } from "../hooks/useDailyCalendarNotice";
+import { TeacherDayOverview } from "./WorkspaceOverview";
+import type { WorkspaceLesson } from "../domain/schedule/workspaceOverview";
+import { deriveMissingTaskActions } from "../domain/actionCenter";
 import { DashboardTeacherSearch } from "./ui/DashboardTeacherSearch";
 import { isGrade1Or2 } from "../domain/class";
 import { resolveDashboardClassTime } from "../domain/schedule/dashboardClassTime";
@@ -22,7 +26,7 @@ import {
   Search, Calendar, CalendarDays, BookOpen, Clock, Users, UserPlus, GraduationCap,
   History, BarChart2, User, ChevronRight, X, Table, ChevronDown, Bell, Eye, EyeOff, AlertTriangle, ClipboardCheck, Pencil 
 } from "lucide-react";
-import { getSchoolTodayISO } from "../domain/date";
+import { getSchoolTodayISO, getSchoolWeekDateStrings } from "../domain/date";
 import { EducationReminder } from "./EducationReminder";
 import { buildTaskRequestWhatsappMessage, findTeacherByName, whatsappDigits } from "../domain/whatsappTemplates";
 
@@ -53,6 +57,8 @@ interface DashboardProps {
   setSelectedTeacher: (name: string) => void;
   isAdmin: boolean;
   calendarAuthEpoch?: number;
+  schoolToday?: string;
+  missingTaskCount?: number;
   onEditSchedule?: (items: ScheduleItem[], options?: { initialDate?: string }) => void;
   setPage: (page: ActivePage) => void;
 }
@@ -69,6 +75,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   setSelectedTeacher,
   isAdmin,
   calendarAuthEpoch,
+  schoolToday = getSchoolTodayISO(),
+  missingTaskCount,
   onEditSchedule,
   setPage,
 }) => {
@@ -82,7 +90,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [selectedDay, setSelectedDay] = useState<"Senin" | "Selasa" | "Rabu" | "Kamis" | "Jumat">("Senin");
   const [dashboardType, setDashboardType] = useState<"guru" | "wali-kelas">("guru");
   const [showNotifications, setShowNotifications] = useState<boolean>(true);
-  const [showCalendarDetails, setShowCalendarDetails] = useState<boolean>(true);
+  const { open: showCalendarDetails, toggle: toggleCalendarDetails } = useDailyCalendarNotice();
   const [selectedClass, setSelectedClass] = useState<string>(() => {
     return localStorage.getItem("dashboard_selected_class") || "";
   });
@@ -126,13 +134,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   }, [classesList]);
 
-  const [selectedDate, setSelectedDate] = useState<string>(() => {
-    const d = new Date();
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  });
+  const [selectedDate, setSelectedDate] = useState<string>(() => schoolToday);
 
   useEffect(() => {
     let cancelled = false;
@@ -165,10 +167,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   // Automatically sync selectedDay when selectedDate changes
   useEffect(() => {
     if (!selectedDate) return;
-    const d = new Date(selectedDate);
+    const d = new Date(`${selectedDate}T12:00:00Z`);
     if (isNaN(d.getTime())) return;
     const daysIndo = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-    const dayName = daysIndo[d.getDay()];
+    const dayName = daysIndo[d.getUTCDay()];
     if (["Senin", "Selasa", "Rabu", "Kamis", "Jumat"].includes(dayName)) {
       setSelectedDay(dayName as any);
     } else {
@@ -178,19 +180,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // Helper to change both day and sync date to the current week's respective day
   const handleDaySelect = (dayName: "Senin" | "Selasa" | "Rabu" | "Kamis" | "Jumat") => {
-    const daysIndo = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
-    const targetIdx = daysIndo.indexOf(dayName);
-    const today = new Date();
-    const currentIdx = today.getDay();
-    const diff = targetIdx - currentIdx;
-    const targetDate = new Date(today);
-    targetDate.setDate(today.getDate() + diff);
-    
-    const year = targetDate.getFullYear();
-    const month = String(targetDate.getMonth() + 1).padStart(2, "0");
-    const dVal = String(targetDate.getDate()).padStart(2, "0");
-    
-    setSelectedDate(`${year}-${month}-${dVal}`);
+    const target = getSchoolWeekDateStrings(schoolToday).find(day => day.dayName === dayName);
+    if (!target) return;
+    setSelectedDate(target.dateStr);
     setSelectedDay(dayName);
   };
 
@@ -744,6 +736,23 @@ export const Dashboard: React.FC<DashboardProps> = ({
     });
   }, [groupedSchedules, invalSchedules, confirmedMqTransfers, selectedDate, kalenderAkademik, currentTeacherObj, selectedTeacher, substituteConstraints, logs, priorityDutiesForDay]);
 
+  // Presentation only: consume the same merged rows shown by the detailed cards.
+  // No second effective-schedule engine and no guessed clock for mixed classes.
+  const workspaceLessons = useMemo<WorkspaceLesson[]>(() => {
+    const day = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"][new Date(`${selectedDate}T12:00:00Z`).getUTCDay()] || "";
+    return mergedAllSchedules.map(item => {
+      const clocks = item.items.map(row => resolveDashboardClassTime({
+        className: row.kelas, day, period: item.jam_ke,
+        effectiveItems: item.items, schedules,
+      }));
+      const unique = new Set(clocks);
+      const clock = clocks.length && unique.size === 1 && clocks[0] !== "—" && !item.mqMerges.length
+        && (!item.isInval || item.items.length === item.coverageIds.length)
+        ? clocks[0] : undefined;
+      return { ...item, clock };
+    });
+  }, [mergedAllSchedules, selectedDate, schedules]);
+
   // Extract Wali kelas class name
   const waliClass = useMemo(() => {
     if (!currentTeacherObj) return null;
@@ -863,7 +872,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   }, [kalenderAkademik, selectedDate]);
 
   return (
-    <div className="space-y-6">
+    <div className="neo-teacher-dashboard space-y-5">
       {/* V3.16 independent 14-day agenda. Collapsed by default, never touches the timetable. */}
       <EducationReminder key={`education-reminder-${calendarAuthEpoch || 0}`}
         teachers={teachers} schedules={schedules} selectedTeacher={selectedTeacher}
@@ -871,9 +880,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         onOpenCalendar={() => setPage("education-calendar")} />
       {/* Active Academic Calendar Notice Banner */}
       {mergedCalendarEventsToday.length > 0 && (
-        <div className="bg-emerald-50/80 border border-emerald-300 rounded-2xl p-4 shadow-xs space-y-3 transition-all">
+        <div className="neo-calendar-notice bg-emerald-50/80 border border-emerald-300 rounded-2xl p-4 shadow-xs space-y-3 transition-all">
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <div className="flex items-center gap-2.5 text-emerald-950 font-extrabold text-sm">
+            <div className="neo-calendar-notice-heading flex items-center gap-2.5 text-emerald-950 font-extrabold text-sm">
               <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0">
                 <CalendarDays className="w-4 h-4" />
               </div>
@@ -887,9 +896,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
             <button
               type="button"
-              onClick={() => setShowCalendarDetails(!showCalendarDetails)}
+              onClick={toggleCalendarDetails}
+              aria-expanded={showCalendarDetails}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100/50 text-emerald-900 border border-emerald-300 font-bold text-xs shadow-2xs transition-colors cursor-pointer"
-              title={showCalendarDetails ? "Sembunyikan detail agenda" : "Tampilkan detail agenda"}
+              title={t(showCalendarDetails ? "Sembunyikan rincian agenda" : "Tampilkan Detail")}
             >
               {showCalendarDetails ? (
                 <>
@@ -905,11 +915,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
           </div>
 
+          {!showCalendarDetails && <p className="text-xs text-emerald-800"><T>{"Disembunyikan sampai pergantian hari WIB. Detail bisa dibuka kembali kapan saja."}</T></p>}
           {showCalendarDetails && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               {mergedCalendarEventsToday.map((ev) => (
-                <div key={ev.key} className="bg-white/95 border border-emerald-200 p-3 rounded-xl text-xs space-y-1.5 shadow-2xs">
-                  <div className="flex items-start justify-between gap-2">
+                <div key={ev.key} className="neo-calendar-notice-card bg-white/95 border border-emerald-200 p-3 rounded-xl text-xs space-y-1.5 shadow-2xs">
+                  <div className="neo-calendar-notice-title flex items-start justify-between gap-2">
                     <span className="font-extrabold text-slate-900 text-[13px] leading-snug">{ev.nama_kegiatan}</span>
                     <span className="bg-emerald-100 text-emerald-900 text-[10px] font-black px-2 py-0.5 rounded uppercase shrink-0 border border-emerald-200">
                       {ev.tipe}
@@ -940,9 +951,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
       )}
 
       {/* Dashboard Sub-Tabs */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-2 shadow-xs flex gap-2">
+      <div className="neo-dashboard-tabs bg-white rounded-2xl border border-slate-200 p-2 shadow-xs flex gap-2">
         <button
           id="tab-dashboard-guru"
+          aria-pressed={dashboardType === "guru"}
           onClick={() => setDashboardType("guru")}
           className={`flex-1 py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 ${
             dashboardType === "guru"
@@ -955,6 +967,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
         </button>
         <button
           id="tab-dashboard-wali-kelas"
+          aria-pressed={dashboardType === "wali-kelas"}
           onClick={() => setDashboardType("wali-kelas")}
           className={`flex-1 py-3 px-4 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 ${
             dashboardType === "wali-kelas"
@@ -963,7 +976,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           }`}
         >
           <Users className="w-5 h-5" />
-          <span>Dashboard Wali Kelas</span>
+          <span><T>{"Dashboard Wali Kelas"}</T></span>
         </button>
       </div>
 
@@ -1054,7 +1067,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {dashboardType === "guru" ? (
         <>
           {/* Teacher Search Section */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+          <div className="neo-teacher-search-panel bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
             <h2 className="text-xl font-semibold text-slate-800 mb-3 flex items-center gap-2">
               <Search className="w-5 h-5 text-blue-600" />
               Pencarian Guru
@@ -1071,7 +1084,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
             {/* Selected Teacher Status Card */}
             {currentTeacherObj && (
-              <div className="mt-4 p-4 bg-blue-50/40 border border-blue-100/50 rounded-xl flex flex-wrap items-center justify-between gap-3">
+              <div className="neo-teacher-profile mt-4 p-4 rounded-xl flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold">
                     {currentTeacherObj.nama[0]}
@@ -1095,12 +1108,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           {/* Today's Schedule (Timetable vertikal) */}
           {selectedTeacher ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+            <div className="neo-timetable-panel bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
               <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 mb-6">
                 <div>
                   <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
                     <Calendar className="w-5 h-5 text-blue-600" />
-                    <T>{"Jadwal Hari Ini"}</T>
+                    <T>{selectedDate === schoolToday ? "Jadwal Hari Ini" : "Jadwal tanggal pilihan"}</T>
                   </h2>
                   <p className="text-sm text-slate-500">
                     Menampilkan jadwal mengajar hari <span className="font-semibold text-blue-600">{t(selectedDay)}</span>
@@ -1115,7 +1128,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       id="dashboard-date-picker"
                       type="date"
                       value={selectedDate}
-                      onChange={(e) => setSelectedDate(e.target.value)}
+                      onChange={(e) => { if (e.target.value) setSelectedDate(e.target.value); }}
                       className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
                     />
                   </div>
@@ -1143,9 +1156,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
               {mqTransfersError && <div role="alert" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
                 Pelimpahan MQ belum dapat diverifikasi: {mqTransfersError}. Warning konflik tetap ditampilkan sampai data berhasil diverifikasi.
               </div>}
+              {currentTeacherObj && selectedDate && <TeacherDayOverview rows={workspaceLessons} date={selectedDate} today={schoolToday}
+                taskCount={missingTaskCount ?? deriveMissingTaskActions(logs, schoolToday).filter(task => task.absentTeacherName.trim().toLocaleLowerCase("id-ID") === selectedTeacher.trim().toLocaleLowerCase("id-ID")).length}
+                onNavigate={setPage}/>}
               {/* Schedule List */}
               {mergedAllSchedules.length > 0 ? (
-                <div className="relative border-l border-blue-100 pl-6 ml-3 space-y-6">
+                <div className="neo-dashboard-timeline relative border-l border-blue-100 pl-6 ml-3 space-y-6">
                   {mergedAllSchedules.map((item) => {
                     const isConflict = item.isConflict;
                     const isGabung = item.kelasgabung === "Iya";
@@ -1240,12 +1256,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     }
 
                     return (
-                      <div key={item.id} className="relative group">
+                      <div key={item.id} className="neo-timeline-entry relative group">
                         {/* Indicator Dot */}
                         <div className={`absolute -left-[31px] top-1.5 w-4 h-4 rounded-full border-4 border-white shadow-xs transition-transform group-hover:scale-125 duration-200 ${dotClass}`}></div>
                         
                         {/* Item Details */}
-                        <div className={`${cardBgClass} border p-4 rounded-xl transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs`}>
+                        <div className={`neo-timeline-card ${cardBgClass} border p-4 rounded-xl transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs`}>
                           <div className="space-y-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className={`text-xs font-bold px-2.5 py-1 rounded-md ${badgeClass}`}>
@@ -1643,7 +1659,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           {/* Today's Schedule for Class */}
           {selectedClass ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+            <div className="neo-timetable-panel bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
               <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6 pb-4 border-b border-slate-100">
                 <div>
                   <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
@@ -1662,7 +1678,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <input
                       type="date"
                       value={selectedDate}
-                      onChange={(e) => setSelectedDate(e.target.value)}
+                      onChange={(e) => { if (e.target.value) setSelectedDate(e.target.value); }}
                       className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                     />
                   </div>
@@ -1688,7 +1704,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               </div>
 
               {/* Timetable List */}
-              <div className="relative border-l border-blue-100 pl-6 ml-3 space-y-6">
+              <div className="neo-dashboard-timeline relative border-l border-blue-100 pl-6 ml-3 space-y-6">
                 {classTimetable.map((period) => {
                   // Read the clock of THIS class's effective slot (dated override
                   // first), not the first matching JP from an unrelated class.
@@ -1702,9 +1718,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                   if (period.isEmpty) {
                     return (
-                      <div key={period.jam_ke} className="relative group">
+                      <div key={period.jam_ke} className="neo-timeline-entry relative group">
                         <div className="absolute -left-[31px] top-1.5 w-4 h-4 rounded-full border-4 border-white bg-slate-300 shadow-xs"></div>
-                        <div className="bg-slate-50 border border-slate-100 p-4 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+                        <div className="neo-timeline-card bg-slate-50 border border-slate-100 p-4 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
                           <div className="space-y-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-slate-200 text-slate-600 border border-slate-300">
@@ -1739,10 +1755,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   }
 
                   return (
-                    <div key={period.jam_ke} className="relative group">
+                    <div key={period.jam_ke} className="neo-timeline-entry relative group">
                       <div className={`absolute -left-[31px] top-1.5 w-4 h-4 rounded-full border-4 border-white ${dotBg} shadow-xs transition-transform group-hover:scale-125 duration-200`}></div>
                       
-                      <div className={`${cardBg} border p-4.5 rounded-xl transition-all flex flex-col justify-between gap-4 shadow-xs`}>
+                      <div className={`neo-timeline-card ${cardBg} border p-4.5 rounded-xl transition-all flex flex-col justify-between gap-4 shadow-xs`}>
                         <div className="space-y-2">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-white text-slate-800 border border-slate-200 shadow-2xs">
@@ -1809,7 +1825,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               {period.keterangan_khusus && (
                                 <div className="bg-white/80 px-2.5 py-1 rounded-md border border-slate-200 max-w-[220px]">
                                   <span className="font-bold text-slate-400 uppercase text-[9px] mr-1">Ket:</span>
-                                  <span className="font-semibold text-slate-700 truncate inline-block align-bottom max-w-[160px]" title={period.keterangan_khusus}>
+                                  <span className="neo-timeline-note font-semibold text-slate-700 inline-block align-bottom max-w-[160px]" title={period.keterangan_khusus}>
                                     {period.keterangan_khusus}
                                   </span>
                                 </div>
@@ -1944,9 +1960,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
                           {/* Academic Calendar Details Box */}
                           {period.isAcademicEvent && period.academicEvent && (
-                            <div className="mt-2 text-xs bg-white/90 border border-rose-200 p-2.5 rounded-xl text-rose-950 flex items-start gap-2 shadow-2xs">
-                              <span className="font-extrabold text-rose-900 shrink-0">🎉 Kalender Akademik:</span>
-                              <div>
+                            <div className="neo-calendar-period-detail mt-2 text-xs bg-white/90 border border-rose-200 p-2.5 rounded-xl text-rose-950 shadow-2xs">
+                              <span className="neo-calendar-period-label font-extrabold text-rose-900">🎉 Kalender Akademik:</span>
+                              <div className="neo-calendar-period-copy">
                                 <strong className="text-rose-950 font-bold">{period.academicEvent.nama_kegiatan}</strong>
                                 <span className="text-rose-800 ml-1 font-semibold">({period.academicEvent.tipe})</span>
                                 {period.academicEvent.keterangan && (
@@ -1975,7 +1991,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       )}
 
       {/* Grid Menu Button */}
-      <div>
+      <div className="neo-feature-directory">
         <h3 className="text-base font-bold text-slate-400 uppercase tracking-wider mb-4"><T>{"Navigasi Fitur Sistem"}</T></h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
 

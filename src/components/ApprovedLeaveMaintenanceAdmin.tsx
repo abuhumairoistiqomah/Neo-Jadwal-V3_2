@@ -136,8 +136,8 @@ export const ApprovedLeaveMaintenanceAdmin:React.FC<{onBack:()=>void;onChanged?:
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setWorking(false);}
   };
-  return <div className="max-w-6xl mx-auto p-3 sm:p-5 space-y-5">
-    <div className="flex gap-3 items-start">
+  return <div className="neo-operations neo-leave-maintenance max-w-6xl mx-auto p-3 sm:p-5 space-y-5">
+    <div className="neo-op-heading flex gap-3 items-start">
       <button type="button" onClick={onBack} className="rounded-xl p-2 border bg-white" aria-label="Kembali"><ArrowLeft className="w-5 h-5"/></button>
       <div className="flex-1"><h1 className="font-black text-xl sm:text-2xl text-slate-900"><T>{'Daftar Badal dari Izin'}</T></h1>
         <p className="text-xs text-slate-500 mt-1">Semua pengajuan izin APPROVED; koreksi JP mengubah seluruh kelas dalam sesi yang sama. Data historis disembunyikan secara default.</p></div>

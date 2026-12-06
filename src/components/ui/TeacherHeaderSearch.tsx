@@ -45,7 +45,7 @@ export const TeacherHeaderSearch: React.FC<TeacherHeaderSearchProps> = ({ teache
   };
 
   return (
-    <div className="relative w-64 sm:w-80 md:w-96" ref={rootRef}>
+    <div className="neo-teacher-search relative min-w-0 w-full max-w-[24rem]" ref={rootRef}>
       <span className="absolute inset-y-0 left-3 flex items-center text-slate-400">
         <Search className="w-4 h-4" />
       </span>

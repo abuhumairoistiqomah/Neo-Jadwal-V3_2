@@ -154,7 +154,21 @@ export type ActivePage =
   | "operational-calendar"
   | "education-calendar"
   | "education-calendar-admin"
-  | "schedule-control-center";
+  | "schedule-control-center"
+  | "exam-periods"
+  | "exam-import"
+  | "exam-dashboard"
+  | "exam-personal"
+  | "exam-class"
+  | "exam-room"
+  | "exam-leave"
+  | "exam-leave-approval"
+  | "exam-badal"
+  | "exam-availability"
+  | "exam-log"
+  | "exam-analytics"
+  | "exam-committee"
+  | "exam-controlling";
 
 
 export interface KalenderAkademikItem {

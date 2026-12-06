@@ -86,7 +86,7 @@ export const JamKosongSemua: React.FC<JamKosongSemuaProps> = ({
   }, [freeTeachers, searchQuery]);
 
   return (
-    <div className="space-y-6">
+    <div className="neo-schedule-page space-y-5">
       {/* Navigation Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
@@ -105,7 +105,7 @@ export const JamKosongSemua: React.FC<JamKosongSemuaProps> = ({
       </div>
 
       {/* Main Panel */}
-      <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+      <div className="neo-schedule-surface bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
         
         {/* Title */}
         <div className="mb-6 pb-6 border-b border-gray-50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
@@ -120,12 +120,12 @@ export const JamKosongSemua: React.FC<JamKosongSemuaProps> = ({
           </div>
 
           <span className="text-xs font-bold px-3 py-1.5 bg-indigo-50 text-indigo-700 rounded-lg">
-            Total {freeTeachers.length} Guru Kosong
+            {filteredFreeTeachers.length} / {freeTeachers.length} <T>{"Guru dengan jam kosong"}</T>
           </span>
         </div>
 
         {/* Filters Panel */}
-        <div className="p-5 bg-gray-50 rounded-2xl gap-4 grid grid-cols-1 md:grid-cols-3">
+        <div className="neo-schedule-toolbar p-5 bg-gray-50 rounded-2xl gap-4 grid grid-cols-1 md:grid-cols-3">
           
           {/* Day Selector */}
           <div>

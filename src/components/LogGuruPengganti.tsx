@@ -253,7 +253,7 @@ export const LogGuruPengganti: React.FC<LogGuruPenggantiProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="neo-operations neo-badal-log space-y-6">
       {editingLog && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-950/60 p-3"
           role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) closeEditor(); }}>
@@ -314,10 +314,10 @@ export const LogGuruPengganti: React.FC<LogGuruPenggantiProps> = ({
       </div>
 
       {/* Main Container */}
-      <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+      <div className="neo-op-surface bg-white rounded-2xl border border-gray-100 p-3 sm:p-6 shadow-sm">
         
         {/* Header & Search */}
-        <div className="mb-6 pb-6 border-b border-gray-50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div className="neo-op-heading mb-6 pb-6 border-b border-gray-50 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
           <div>
             <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
               <ClipboardList className="w-5 h-5 text-indigo-500" />
@@ -371,7 +371,7 @@ export const LogGuruPengganti: React.FC<LogGuruPenggantiProps> = ({
               <div key={group.tanggal} className="space-y-3">
                 
                 {/* Date Header Group */}
-                <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 p-3 rounded-xl border border-gray-100">
+                <div className="neo-op-date flex flex-wrap items-center justify-between gap-3 bg-gray-50 p-3 rounded-xl border border-gray-100">
                   <div className="flex items-center gap-2">
                     <Calendar className="w-4.5 h-4.5 text-indigo-500" />
                     <span className="font-bold text-gray-800 text-sm sm:text-base">
@@ -407,7 +407,7 @@ export const LogGuruPengganti: React.FC<LogGuruPenggantiProps> = ({
                 </div>
 
                 {/* Desktop view table for each group */}
-                <div className="hidden md:block overflow-x-auto rounded-xl border border-gray-100">
+                <div className="neo-op-log-grid hidden md:block overflow-x-auto rounded-xl border border-gray-100" tabIndex={0} role="region" aria-label="Log Badal">
                   <table className="w-full min-w-[1100px] text-left border-collapse">
                     <thead>
                       <tr className="bg-gray-50/50 text-[11px] font-bold text-gray-400 uppercase border-b border-gray-100">

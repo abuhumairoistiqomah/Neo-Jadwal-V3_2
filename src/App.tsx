@@ -1,10 +1,15 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
+import { canSeeWorkspaceItem, committeeLanding } from "./domain/examCommitteeAccess";
+import { activeExam, initialExamMode, isExamPage, EXAM_CONTEXT_CHANGED, type PublicExamEvent } from "./domain/examSchedule";
+import { readExamContext } from "./infrastructure/repositories/examScheduleRepository";
+import { previewMode, previewPage, previewUrl, PREVIEW_RELOAD_WARNING, PREVIEW_MESSAGE } from "./domain/mobilePreview";
 import { TeacherHeaderSearch } from "./components/ui/TeacherHeaderSearch";
 import { AdminLoginModal } from "./components/ui/AdminLoginModal";
 import { 
   Teacher, ScheduleItem, LogIzinItem, ActivePage, JadwalInsidentalItem, MasterRuanganItem, KalenderAkademikItem 
 } from "./types";
 import { Dashboard } from "./components/Dashboard";
+import { ManagementWorkspace } from "./components/WorkspaceOverview";
 import { requireSupabaseClient } from "./infrastructure/supabase/client";
 import { ListMapel } from "./components/ListMapel";
 import { ListGuruKelas } from "./components/ListGuruKelas";
@@ -18,7 +23,7 @@ import {
   HelpCircle, Wifi, WifiOff, RefreshCw, Layers,
   Menu, X, Home, Calendar, BookOpen, Clock, Users, UserPlus, 
   History, BarChart2, BarChart3, Upload, ClipboardList, Table, GraduationCap, Building2,
-  ChevronLeft, ChevronRight, PanelLeft, PanelLeftClose, PanelLeftOpen, ClipboardCheck, FileUp, Ban, CalendarDays, CalendarPlus2, GitBranch, BellRing, CalendarRange
+  ChevronLeft, ChevronRight, PanelLeft, PanelLeftClose, PanelLeftOpen, ClipboardCheck, FileUp, Ban, CalendarDays, CalendarPlus2, GitBranch, BellRing, CalendarRange, Smartphone, Monitor
 } from "lucide-react";
 import { AdminAccount } from "./types";
 import { isSupabaseConfigured } from "./infrastructure/supabase/client";
@@ -58,6 +63,14 @@ const IncidentalScheduleAdmin = lazy(() => import("./components/IncidentalSchedu
 const ScheduleControlCenter = lazy(() => import("./components/ScheduleControlCenter").then(m => ({ default: m.ScheduleControlCenter })));
 const OperationalActionCenter = lazy(() => import("./components/OperationalActionCenter").then(m => ({ default: m.OperationalActionCenter })));
 const ManagementAnalytics = lazy(() => import("./components/ManagementAnalytics").then(m => ({ default: m.ManagementAnalytics })));
+const ExamControllingWorkspace = lazy(() => import("./components/ExamControllingWorkspace").then(m => ({ default: m.ExamControllingWorkspace })));
+const ExamCommitteeWorkspace = lazy(() => import("./components/ExamCommitteeWorkspace").then(m => ({ default: m.ExamCommitteeWorkspace })));
+const ExamAnalyticsWorkspace = lazy(() => import("./components/ExamAnalyticsWorkspace").then(m => ({ default: m.ExamAnalyticsWorkspace })));
+const ExamLogWorkspace = lazy(() => import("./components/ExamLogWorkspace").then(m => ({ default: m.ExamLogWorkspace })));
+const ExamBadalWorkspace = lazy(() => import("./components/ExamBadalWorkspace").then(m => ({ default: m.ExamBadalWorkspace })));
+const ExamScheduleWorkspace = lazy(() => import("./components/ExamScheduleWorkspace").then(m => ({ default: m.ExamScheduleWorkspace })));
+const ExamLeaveWorkspace = lazy(() => import("./components/ExamLeaveWorkspace").then(m => ({ default: m.ExamLeaveWorkspace })));
+const ExamFoundationAdmin = lazy(() => import("./components/ExamFoundationAdmin").then(m => ({ default: m.ExamFoundationAdmin })));
 const TeacherIndividualStatistics = lazy(() => import("./components/TeacherIndividualStatistics").then(m => ({ default: m.TeacherIndividualStatistics })));
 
 const DEFAULT_API_URL = "https://script.google.com/macros/s/AKfycbweCcMn4d389P4vyTFf6qM17pxNWfjzqYnTcMEkAtjak8NFXzM0tqt7Nb5xDdx5hbn2jw/exec";
@@ -88,19 +101,64 @@ export default function App() {
 
   const [kalenderAkademik, setKalenderAkademik] = useState<KalenderAkademikItem[]>([]);
 
-  const [selectedTeacher, setSelectedTeacherState] = useState<string>("");
+  const [selectedTeacher, setSelectedTeacherState] = useState<string>(()=>localStorage.getItem("selectedTeacher") || "");
   const [isAdmin, setIsAdmin] = useState<boolean>(() => {
     const storedAdmin = localStorage.getItem("db_is_admin");
     return storedAdmin === "true";
   });
 
+  const [isExamCommittee, setIsExamCommittee] = useState(false);
+  const staffSignedIn = isAdmin || isExamCommittee;
   // Keep admin status synced to localStorage
   useEffect(() => {
     localStorage.setItem("db_is_admin", isAdmin ? "true" : "false");
   }, [isAdmin]);
-  const [activePage, setActivePage] = useState<ActivePage>("dashboard");
+  const [activePage, setActivePage] = useState<ActivePage>(() => previewPage(window.location.search));
+  const [examMode, setExamMode] = useState(() => isExamPage(previewPage(window.location.search)) || previewPage(window.location.search) === "exam-leave");
+  const [examEvents, setExamEvents] = useState<PublicExamEvent[]>([]);
+  const [contextReady, setContextReady] = useState(false);
+  const [contextError, setContextError] = useState("");
+  const [examRefresh, setExamRefresh] = useState(0);
+  const [authReady, setAuthReady] = useState(false);
+  const contextInitialized = useRef(false);
+  const manualContext = useRef<{date:string;mode:string}|null>(null);
+  const contextRequest = useRef(0);
+  const lastContextRead = useRef(0);
+  const pageRef = useRef(activePage); pageRef.current = activePage;
+  const examAdminPage = activePage === "exam-controlling" || activePage === "exam-committee" || activePage === "exam-analytics" || activePage === "exam-log" || activePage === "exam-badal" || activePage === "exam-availability" || activePage === "exam-periods" || activePage === "exam-import" || activePage === "exam-leave-approval";
+  const needsRegular = !examMode && !examAdminPage && activePage !== "exam-leave";
+  const switchContext = (next: boolean) => {
+    if (examMode === next && !examAdminPage) return;
+    if (!window.confirm(t("Beralih mode? Pastikan perubahan sudah disimpan."))) return;
+    manualContext.current = {date:getSchoolTodayISO(),mode:next?"exam":"regular"};
+    if (!next) setSnapshotLoading(true);
+    setExamMode(next); pageRef.current=next?"exam-dashboard":"dashboard";setActivePage(pageRef.current);
+    setIsMobileMenuOpen(false); setScheduleEditorState(null);
+  };
+  const inMobilePreview = previewMode(window.location.search, window.parent !== window) === "frame";
+  useEffect(() => {
+    if (inMobilePreview) window.parent.postMessage({ type: PREVIEW_MESSAGE, action: "page", page: activePage }, window.location.origin);
+  }, [activePage, inMobilePreview]);
+  const switchViewport = () => {
+    if (inMobilePreview) {
+      window.parent.postMessage({ type: PREVIEW_MESSAGE, action: "exit", page: activePage }, window.location.origin);
+      return;
+    }
+    if (!window.confirm(t(PREVIEW_RELOAD_WARNING))) return;
+    window.location.replace(previewUrl(window.location.href, "mobile", activePage));
+  };
+  const [staffWorkspace, setStaffWorkspace] = useState<"management" | "teacher">("management");
+  useEffect(() => { setStaffWorkspace("management"); }, [isAdmin]);
   const [scheduleEditorState, setScheduleEditorState] = useState<{ items: ScheduleItem[]; initialDate?: string } | null>(null);
   const [schoolToday, setSchoolToday] = useState<string>(() => getSchoolTodayISO());
+  useEffect(() => {
+    if (isExamCommittee || !contextReady || contextError || (activePage !== "dashboard" && activePage !== "exam-dashboard")) return;
+    const manual = manualContext.current?.date===schoolToday?manualContext.current.mode:null;
+    const next = manual === "exam" || (manual !== "regular" && Boolean(activeExam(examEvents,schoolToday)));
+    if (examMode!==next) setExamMode(next);
+    const target=next?"exam-dashboard":"dashboard";
+    if (activePage!==target) setActivePage(target);
+  },[activePage,contextReady,contextError,examEvents,schoolToday,examMode,isExamCommittee]);
   const [calendarAuthEpoch, setCalendarAuthEpoch] = useState(0);
   const [substituteConstraints, setSubstituteConstraints] = useState<SubstituteConstraint[]>([]);
 
@@ -114,6 +172,40 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
+  const reloadExamContext = async () => {
+    const request = ++contextRequest.current;
+    lastContextRead.current = Date.now();
+    try {
+      const events = await readExamContext();
+      if (request !== contextRequest.current) return;
+      setExamEvents(events); setContextError("");
+      const today = getSchoolTodayISO();
+      const page = pageRef.current;
+      if (!contextInitialized.current) {
+        if (isExamPage(page) || page === "exam-leave") manualContext.current={date:today,mode:"exam"};
+        const next = manualContext.current?.date===today ? manualContext.current.mode==="exam" : page.startsWith("exam-") || initialExamMode(page, null, events, today);
+        setExamMode(next); if (next && page === "dashboard") setActivePage("exam-dashboard");
+      } else if (page === "dashboard" || page === "exam-dashboard") {
+        const manual=manualContext.current?.date===today?manualContext.current.mode:null;
+        const next = manual === "exam" || (manual !== "regular" && Boolean(activeExam(events,today)));
+        setExamMode(next); setActivePage(next ? "exam-dashboard" : "dashboard");
+      }
+      contextInitialized.current = true;
+    } catch (error) {
+      if (request !== contextRequest.current) return;
+      setContextError(error instanceof Error ? error.message : String(error));
+      // Regular mode remains usable if context metadata fails; do not infer an empty exam schedule.
+    } finally { if(request === contextRequest.current) setContextReady(true); }
+  };
+  useEffect(() => {
+    void reloadExamContext();
+    const published = () => { void reloadExamContext(); setExamRefresh(v=>v+1); };
+    const visible = () => { if(document.visibilityState === "visible" && Date.now()-lastContextRead.current>=60_000) { void reloadExamContext(); if(isExamPage(pageRef.current)) setExamRefresh(v=>v+1); } };
+    window.addEventListener(EXAM_CONTEXT_CHANGED,published);
+    document.addEventListener("visibilitychange",visible);
+    return () => { ++contextRequest.current; window.removeEventListener(EXAM_CONTEXT_CHANGED,published); document.removeEventListener("visibilitychange",visible); };
+  },[schoolToday]);
+
   // Admin Account & Login States
   const [adminUser, setAdminUser] = useState<AdminAccount | null>(() => {
     const stored = localStorage.getItem("db_admin_user");
@@ -124,6 +216,14 @@ export default function App() {
   // Sidebar & Global Header Search States
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setIsMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [isMobileMenuOpen]);
   const snapshotRequestRef = useRef(0);
   const staffMasterRef = useRef<VersionedMasterStamp<StableScheduleRows> | null>(null);
   const snapshotVersionRef = useRef<SnapshotVersionStamp | null>(null);
@@ -131,6 +231,7 @@ export default function App() {
   const lastVersionCheckAt = useRef(0);
   const [versionNotice, setVersionNotice] = useState(false);
   const [snapshotLoading, setSnapshotLoading] = useState(true);
+  const [snapshotLoaded, setSnapshotLoaded] = useState(false);
   const [snapshotError, setSnapshotError] = useState("");
 
   // Legacy Apps Script URL retained ONLY for optional Google Drive task bridge
@@ -169,6 +270,7 @@ export default function App() {
   };
 
   const applySupabaseSnapshot = (snapshot: Awaited<ReturnType<SupabaseScheduleRepository["loadSnapshot"]>>) => {
+    setSnapshotLoaded(true);
     setTeachers(snapshot.teachers);
     setSchedules(snapshot.schedules);
     setLogs(snapshot.logs);
@@ -181,6 +283,7 @@ export default function App() {
     staffMasterRef.current = null;
     snapshotVersionRef.current = null;
     setVersionNotice(false);
+    setSnapshotLoaded(false);
     setTeachers([]);
     setSchedules([]);
     setLogs([]);
@@ -273,6 +376,8 @@ export default function App() {
     ++snapshotRequestRef.current;
     clearRuntimeSnapshot();
     setIsAdmin(false);
+    setIsExamCommittee(false);
+    if (isExamCommittee) setActivePage(examMode ? "exam-dashboard" : "dashboard");
     setAdminUser(null);
     setScheduleEditorState(null);
     setCalendarAuthEpoch(v => v + 1); // purge privileged calendar component state after sign-out
@@ -299,10 +404,17 @@ export default function App() {
       .then(async (context) => {
         if (cancelled) return;
         const staff = Boolean(context?.roles.some((role) => role === "ADMIN" || role === "WAKASEK"));
-        if (staff && localStorage.getItem("db_is_admin") === "true") {
+        const committee = Boolean(!staff && context?.roles.includes("EXAM_COMMITTEE"));
+        setIsExamCommittee(committee);
+        if (committee) {
+          const landing = committeeLanding(previewPage(window.location.search), new URLSearchParams(window.location.search).has("neo-page"));
+          setIsAdmin(false); setExamMode(landing.examMode);
+          manualContext.current={date:getSchoolTodayISO(),mode:landing.examMode?"exam":"regular"};
+          pageRef.current=landing.page;setActivePage(landing.page);
+          setAdminUser({id:context!.user.email||context!.user.id,password:"",nama:context!.displayName});
+        } else if (staff && localStorage.getItem("db_is_admin") === "true") {
           setIsAdmin(true);
           setAdminUser({ id: context!.user.email || context!.user.id, password: "", nama: context!.displayName });
-          await refreshFromSupabase();
         } else {
           setIsAdmin(false);
           // Public RPC provides only operational no-teaching flags, without
@@ -314,12 +426,15 @@ export default function App() {
         if (cancelled) return;
         setIsAdmin(false);
         if (adminRouteRequested) setShowLoginModal(true);
-      });
+      }).finally(() => { if (!cancelled) setAuthReady(true); });
     return () => { cancelled = true; };
   }, []);
 
   useEffect(() => {
-    if (!isAdmin) {
+    if (!contextReady || !authReady) return;
+    if (!needsRegular) { ++snapshotRequestRef.current; clearRuntimeSnapshot(); setSubstituteConstraints([]); setSnapshotLoading(false); setSnapshotError(""); return; }
+    if (isAdmin) { void refreshFromSupabase().catch(() => {}); }
+    else {
       // Automatically refresh guest contacts when Jakarta changes date.
       // Previous-day phone numbers expire even in a browser left open overnight.
       setLogs((existing) => existing.map((log) => log.tanggal < schoolToday
@@ -327,12 +442,12 @@ export default function App() {
         : log));
       void refreshPublicSupabase();
     }
-  }, [isAdmin, schoolToday]);
+  }, [isAdmin, schoolToday, contextReady, authReady, needsRegular]);
 
   // HF11.3: only a tiny version check in a visible, idle tab. Staff and
   // interactive pages get a notice instead of an automatic form remount.
   useEffect(() => {
-    if (snapshotLoading || snapshotError || showLoginModal || scheduleEditorState || confirmDialog.isOpen) return;
+    if (!needsRegular || !authReady || !contextReady || snapshotLoading || snapshotError || showLoginModal || scheduleEditorState || confirmDialog.isOpen) return;
     let cancelled = false;
     const scope = isAdmin ? "staff" : "public";
     const check = async () => {
@@ -354,7 +469,7 @@ export default function App() {
     const onVisible = () => { if (document.visibilityState === "visible") void check(); };
     document.addEventListener("visibilitychange", onVisible);
     return () => { cancelled = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
-  }, [isAdmin, activePage, schoolToday, snapshotLoading, snapshotError, showLoginModal, scheduleEditorState, confirmDialog.isOpen]);
+  }, [isAdmin, activePage, schoolToday, snapshotLoading, snapshotError, showLoginModal, scheduleEditorState, confirmDialog.isOpen, needsRegular, authReady, contextReady]);
 
   // Requirement 1: Save selected teacher to localStorage so all page filters match
   const setSelectedTeacher = (name: string) => {
@@ -489,19 +604,44 @@ export default function App() {
     { id: "master-data", label: "Master Data", icon: Database, adminOnly: true, section: "Data & Impor" },
     { id: "schedule-import", label: "Import Jadwal Massal", icon: FileUp, adminOnly: true },
     { id: "schedule-syaikh-import", label: "Import Jadwal Syaikh", icon: Upload, adminOnly: true },
+
+    // EX01A: exam preparation remains available from the regular admin sidebar.
+    { id: "exam-periods", label: "Periode Ujian", icon: CalendarRange, adminOnly: true, section: "Ujian" },
+    { id: "exam-import", label: "Import Jadwal Ujian", icon: FileUp, adminOnly: true },
+    { id: "exam-leave-approval", label: "Persetujuan Izin (Ujian)", icon: ClipboardCheck, adminOnly: true },
+    { id: "exam-badal", label: "Input Badal (Ujian)", icon: Users, adminOnly: true },
+    { id: "exam-log", label: "Log Izin & WA (Ujian)", icon: History, adminOnly: true },
+    { id: "exam-availability", label: "Tabel Jam Kosong (Ujian)", icon: Table, adminOnly: true },
+    { id: "exam-controlling", label: "Controlling (Ujian)", icon: ClipboardList, adminOnly: true },
+    { id: "exam-committee", label: "Panitia Ujian", icon: Users, adminOnly: true },
+    { id: "exam-analytics", label: "Rekap Guru (Ujian)", icon: Table, adminOnly: true },
   ];
 
+  const examNavItems = [
+    {id: "exam-dashboard", label: "Dashboard Ujian", icon: Home, adminOnly: false, section: undefined},
+    {id: "exam-personal", label: "Jadwal Pribadi (Ujian)", icon: Calendar, adminOnly: false, section: "Jadwal"},
+    {id: "exam-class", label: "Jadwal Kelas (Ujian)", icon: Layers, adminOnly: false, section: undefined},
+    {id: "exam-room", label: "Jadwal Ruangan (Ujian)", icon: Building2, adminOnly: false, section: undefined},
+    {id: "exam-leave", label: "Ajukan Izin (Ujian)", icon: ClipboardCheck, adminOnly: false, section: "Perizinan"},
+    ...navItems.filter(item=>item.id === "exam-periods" || item.id === "exam-import" || item.id === "exam-leave-approval" || item.id === "exam-badal" || item.id === "exam-availability" || item.id === "exam-log" || item.id === "exam-analytics" || item.id === "exam-committee" || item.id === "exam-controlling"),
+  ];
+  const visibleNavItems = (examMode ? examNavItems : navItems).filter(item=>canSeeWorkspaceItem(item, authReady && isAdmin, authReady && isExamCommittee)).map(item=>isExamCommittee&&item.id==="exam-log"?{...item,section:"Ujian"}:item);
+  const activeNavItem = visibleNavItems.find(item => item.id === activePage && canSeeWorkspaceItem(item, isAdmin, isExamCommittee));
+  const mobileShortcuts = visibleNavItems.filter(item => (examMode ? ["exam-dashboard", "exam-personal", "exam-room"] : isAdmin
+    ? ["dashboard", "action-center", "input-pengganti"]
+    : ["dashboard", "jadwal-lengkap", "ajukan-izin"]).includes(item.id));
+
   return (
-    <div className="flex h-screen w-full bg-slate-50 font-sans text-slate-900 overflow-hidden">
+    <div className="neo-shell flex h-screen w-full bg-slate-50 font-sans text-slate-900 overflow-hidden">
       
       {/* SIDEBAR NAVIGATION - DESKTOP & TABLET (COLLAPSIBLE) */}
-      <aside className={`hidden lg:flex bg-white border-r border-slate-200 flex-col shrink-0 transition-all duration-300 min-h-0 ${isSidebarCollapsed ? "w-18" : "w-64"}`}>
-        <div className={`flex flex-col h-full min-h-0 ${isSidebarCollapsed ? "p-3" : "p-6"}`}>
+      <aside className={`neo-sidebar hidden lg:flex flex-col shrink-0 min-h-0 ${isSidebarCollapsed ? "neo-sidebar--compact w-18" : "w-64"}`}>
+        <div className={`flex flex-col h-full min-h-0 ${isSidebarCollapsed ? "p-2" : "p-3.5"}`}>
           <div className="flex-1 min-h-0 flex flex-col">
-            <div className="flex items-center justify-between mb-6">
+            <div className="neo-brand flex items-center justify-between mb-4">
               <div 
                 onClick={() => {
-                  setActivePage("dashboard");
+                  setActivePage(examMode ? "exam-dashboard" : "dashboard");
                   setIsMobileMenuOpen(false);
                 }}
                 className={`flex items-center gap-3 cursor-pointer group ${isSidebarCollapsed ? "mx-auto justify-center" : ""}`}
@@ -515,9 +655,9 @@ export default function App() {
                 />
                 {!isSidebarCollapsed && (
                   <div className="flex flex-col min-w-0">
-                    <h1 className="text-lg font-black tracking-tight text-slate-800 leading-none">E-JADWAL</h1>
-                    <span className="text-[9px] font-bold text-slate-500 tracking-tight leading-tight mt-1 uppercase">
-                      AL-WILDAN INTERNASIONAL ISLAMIC SCHOOL 10 JAKARTA
+                    <h1 className="neo-brand-title text-lg font-black tracking-tight leading-none">NEO JADWAL</h1>
+                    <span className="neo-brand-sub text-[9px] font-semibold tracking-tight leading-tight mt-1 uppercase">
+                      AL-WILDAN 10 JAKARTA
                     </span>
                   </div>
                 )}
@@ -548,11 +688,15 @@ export default function App() {
               </div>
             )}
 
-            <nav className="space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 pb-4">
-              {navItems.map((item) => {
+            <div className="flex flex-col gap-1 mb-2 shrink-0" role="group" aria-label={t("Pilih mode jadwal")}>
+              <button type="button" disabled={!contextReady} aria-pressed={!examMode} onClick={()=>switchContext(false)} title={t("Mode Normal")} className={`rounded-lg px-2 py-2 text-xs font-bold flex items-center justify-center gap-1 ${!examMode?"bg-white text-slate-900":"text-white border border-white/30"}`}><BookOpen size={16}/><span className={isSidebarCollapsed&&!isMobileMenuOpen?"sr-only":"break-words"}><T>Mode Normal</T></span></button>
+              <button type="button" disabled={!contextReady} aria-pressed={examMode} onClick={()=>switchContext(true)} title={t("Mode Ujian")} className={`rounded-lg px-2 py-2 text-xs font-bold flex items-center justify-center gap-1 ${examMode?"bg-orange-300 text-slate-900":"text-white border border-white/30"}`}><ClipboardList size={16}/><span className={isSidebarCollapsed&&!isMobileMenuOpen?"sr-only":"break-words"}><T>Mode Ujian</T></span></button>
+            </div>
+            <nav className="neo-nav space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 pb-4">
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activePage === item.id;
-                const showItem = !item.adminOnly || isAdmin;
+                const showItem = canSeeWorkspaceItem(item, isAdmin, isExamCommittee);
                 // HF9: guests no longer see locked admin menus; login stays in the footer switch.
                 if (!showItem) return null;
 
@@ -562,22 +706,24 @@ export default function App() {
                       isSidebarCollapsed ? (
                         <div role="separator" aria-label={t(item.section)} title={t(item.section)} className="mx-2 my-3 border-t border-slate-200" />
                       ) : (
-                        <div className="px-3 pb-1 pt-4 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400"><span lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.section)}</span></div>
+                        <div className="neo-nav-section px-3 pb-1 pt-4 text-[10px] font-bold uppercase tracking-[0.12em]"><span lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.section)}</span></div>
                       )
                     )}
                   <button
                     id={`sidebar-nav-${item.id}`}
+                    aria-current={isActive ? "page" : undefined}
+                    aria-label={t(item.label)}
                     onClick={() => {
                       setActivePage(item.id as ActivePage);
                       setIsMobileMenuOpen(false);
                     }}
                     title={isSidebarCollapsed ? t(item.label) : undefined}
-                    className={`w-full flex ${
+                    className={`neo-nav-item w-full flex ${
                       isSidebarCollapsed ? "items-center justify-center px-2 py-3" : "items-start gap-3 px-3 py-2 text-left"
                     } rounded-xl font-medium text-sm transition-all ${
                       isActive
-                        ? "bg-blue-50 text-blue-700 font-semibold shadow-xs"
-                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                        ? "neo-nav-active font-semibold"
+                        : "neo-nav-inactive"
                     }`}
                   >
                     <Icon className={`w-4 h-4 shrink-0 ${isSidebarCollapsed ? "" : "mt-0.5"} ${isActive ? "text-blue-600" : "text-slate-400"}`} />
@@ -594,51 +740,51 @@ export default function App() {
             </nav>
           </div>
 
-          <div className="shrink-0 pt-2 border-t border-slate-100"><LanguageSelector compact={isSidebarCollapsed} /></div>
+          <div className="neo-sidebar-footer shrink-0 pt-2"><LanguageSelector compact={isSidebarCollapsed} /></div>
           {/* Admin Toggle Area — fixed footer; navigation above it scrolls independently. */}
-          <div className={`shrink-0 pt-4 border-t border-slate-100 bg-white ${isSidebarCollapsed ? "flex flex-col items-center" : ""}`}>
+          <div className={`neo-sidebar-footer shrink-0 pt-3 ${isSidebarCollapsed ? "flex flex-col items-center" : ""}`}>
             {isSidebarCollapsed ? (
               <button
                 id="sidebar-admin-toggle-compact"
                 onClick={() => {
-                  if (isAdmin) {
+                  if (staffSignedIn) {
                     void handleAdminLogout();
                   } else {
                     setShowLoginModal(true);
                   }
                 }}
                 className={`p-2 rounded-xl transition-colors ${
-                  isAdmin ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500 hover:text-slate-800"
+                  staffSignedIn ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500 hover:text-slate-800"
                 }`}
-                title={isAdmin ? `Admin: ${adminUser?.nama || t("Aktif")} (Klik untuk keluar)` : t("Login Staf")}
+                title={staffSignedIn ? `Staf: ${adminUser?.nama || t("Aktif")} (Klik untuk keluar)` : t("Login Staf")}
               >
-                <ShieldCheck className={`w-5 h-5 ${isAdmin ? "text-blue-600" : "text-slate-400"}`} />
+                <ShieldCheck className={`w-5 h-5 ${staffSignedIn ? "text-blue-600" : "text-slate-400"}`} />
               </button>
             ) : (
               <>
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-xs font-semibold text-slate-500">{isAdmin ? t("Mode Staf Aktif") : t("Login Staf")}</span>
+                  <span className="text-xs font-semibold text-slate-500">{isExamCommittee ? t("Panitia Ujian — Lihat Saja") : isAdmin ? t("Mode Staf Aktif") : t("Login Staf")}</span>
                   <button
                     id="sidebar-admin-toggle"
                     onClick={() => {
-                      if (isAdmin) {
+                      if (staffSignedIn) {
                         void handleAdminLogout();
                       } else {
                         setShowLoginModal(true);
                       }
                     }}
                     className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-200 outline-none ${
-                      isAdmin ? "bg-blue-600" : "bg-slate-200"
+                      staffSignedIn ? "bg-blue-600" : "bg-slate-200"
                     }`}
-                    title={isAdmin ? t("Matikan Mode Admin") : t("Aktifkan Mode Admin")}
+                    title={staffSignedIn ? t("Matikan Mode Admin") : t("Aktifkan Mode Admin")}
                   >
                     <div className={`bg-white w-4 h-4 rounded-full shadow-sm transform duration-200 ${
-                      isAdmin ? "translate-x-4" : "translate-x-0"
+                      staffSignedIn ? "translate-x-4" : "translate-x-0"
                     }`} />
                   </button>
                 </div>
                 <p className="text-[10px] text-slate-400 font-medium truncate">
-                  {isAdmin ? `Admin: ${adminUser?.nama || t("Aktif")}` : t("Khusus Admin & Wakakur")}
+                  {staffSignedIn ? `${isExamCommittee?t("Panitia Ujian"):"Admin"}: ${adminUser?.nama || t("Aktif")}` : t("Khusus Admin, Wakasek & Panitia Ujian")}
                 </p>
               </>
             )}
@@ -656,8 +802,8 @@ export default function App() {
           />
           
           {/* Drawer content */}
-          <div className="relative flex w-64 max-w-xs h-full min-h-0 flex-col bg-white p-6 shadow-2xl animate-in slide-in-from-left duration-200">
-            <div className="flex items-center justify-between mb-8">
+          <div className="neo-sidebar neo-drawer relative flex w-72 max-w-[88vw] h-full min-h-0 flex-col p-4 shadow-2xl">
+            <div className="neo-brand flex items-center justify-between mb-4">
               <div className="flex items-center gap-3 min-w-0">
                 <img 
                   src="https://raw.githubusercontent.com/abuhumairoistiqomah/neojadwal/13f1ed219dbb94a45cd51eedec99a80beaa2d5de/assets/image-removebg-preview%20(7).png" 
@@ -666,14 +812,15 @@ export default function App() {
                   referrerPolicy="no-referrer"
                 />
                 <div className="flex flex-col min-w-0">
-                  <h1 className="text-lg font-black tracking-tight text-slate-800 leading-none">E-JADWAL</h1>
-                  <span className="text-[9px] font-bold text-slate-500 tracking-tight leading-tight mt-1 uppercase">
-                    AL-WILDAN INTERNASIONAL ISLAMIC SCHOOL 10 JAKARTA
+                  <h1 className="neo-brand-title text-lg font-black tracking-tight leading-none">NEO JADWAL</h1>
+                  <span className="neo-brand-sub text-[9px] font-semibold tracking-tight leading-tight mt-1 uppercase">
+                    AL-WILDAN 10 JAKARTA
                   </span>
                 </div>
               </div>
               <button
                 id="close-mobile-menu-btn"
+                aria-label={t("Sembunyikan Sidebar")}
                 onClick={() => setIsMobileMenuOpen(false)}
                 className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100"
               >
@@ -681,29 +828,34 @@ export default function App() {
               </button>
             </div>
 
-            <nav className="space-y-1.5 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 pb-4">
-              {navItems.map((item) => {
+            <div className="flex flex-col gap-1 mb-2 shrink-0" role="group" aria-label={t("Pilih mode jadwal")}>
+              <button type="button" disabled={!contextReady} aria-pressed={!examMode} onClick={()=>switchContext(false)} title={t("Mode Normal")} className={`rounded-lg px-2 py-2 text-xs font-bold flex items-center justify-center gap-1 ${!examMode?"bg-white text-slate-900":"text-white border border-white/30"}`}><BookOpen size={16}/><span className={isSidebarCollapsed&&!isMobileMenuOpen?"sr-only":"break-words"}><T>Mode Normal</T></span></button>
+              <button type="button" disabled={!contextReady} aria-pressed={examMode} onClick={()=>switchContext(true)} title={t("Mode Ujian")} className={`rounded-lg px-2 py-2 text-xs font-bold flex items-center justify-center gap-1 ${examMode?"bg-orange-300 text-slate-900":"text-white border border-white/30"}`}><ClipboardList size={16}/><span className={isSidebarCollapsed&&!isMobileMenuOpen?"sr-only":"break-words"}><T>Mode Ujian</T></span></button>
+            </div>
+            <nav className="neo-nav space-y-1 flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1 pb-4">
+              {visibleNavItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = activePage === item.id;
-                const showItem = !item.adminOnly || isAdmin;
+                const showItem = canSeeWorkspaceItem(item, isAdmin, isExamCommittee);
                 // HF9: guests no longer see locked admin menus; login stays in the footer switch.
                 if (!showItem) return null;
 
                 return (
                   <React.Fragment key={item.id}>
                     {item.section && (
-                      <div className="px-3 pb-1 pt-4 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400"><span lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.section)}</span></div>
+                      <div className="neo-nav-section px-3 pb-1 pt-4 text-[10px] font-bold uppercase tracking-[0.12em]"><span lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.section)}</span></div>
                     )}
                   <button
                     id={`mobile-nav-${item.id}`}
+                    aria-current={isActive ? "page" : undefined}
                     onClick={() => {
                       setActivePage(item.id as ActivePage);
                       setIsMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-start gap-3 px-3 py-2.5 text-left rounded-md font-medium text-sm transition-all ${
+                    className={`neo-nav-item w-full flex items-start gap-3 px-3 py-2.5 text-left rounded-md font-medium text-sm transition-all ${
                       isActive
-                        ? "bg-blue-50 text-blue-700 font-semibold"
-                        : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                        ? "neo-nav-active font-semibold"
+                        : "neo-nav-inactive"
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0 mt-0.5 text-slate-400" />
@@ -714,14 +866,14 @@ export default function App() {
               })}
             </nav>
 
-            <div className="pt-3 border-t border-slate-100">
+            <div className="neo-sidebar-footer pt-3">
               <LanguageSelector />
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-500">{isAdmin ? t("Mode Staf Aktif") : t("Login Staf")}</span>
+                <span className="text-xs font-semibold text-slate-500">{isExamCommittee ? t("Panitia Ujian — Lihat Saja") : isAdmin ? t("Mode Staf Aktif") : t("Login Staf")}</span>
                 <button
                   id="mobile-admin-toggle"
                   onClick={() => {
-                    if (isAdmin) {
+                    if (staffSignedIn) {
                       void handleAdminLogout();
                     } else {
                       setShowLoginModal(true);
@@ -729,16 +881,16 @@ export default function App() {
                     }
                   }}
                   className={`w-9 h-5 rounded-full p-0.5 transition-colors duration-200 outline-none ${
-                    isAdmin ? "bg-blue-600" : "bg-slate-200"
+                    staffSignedIn ? "bg-blue-600" : "bg-slate-200"
                   }`}
                 >
                   <div className={`bg-white w-4 h-4 rounded-full shadow-sm transform duration-200 ${
-                    isAdmin ? "translate-x-4" : "translate-x-0"
+                    staffSignedIn ? "translate-x-4" : "translate-x-0"
                   }`} />
                 </button>
               </div>
               <p className="text-[10px] text-slate-400 font-medium">
-                {isAdmin ? `Admin: ${adminUser?.nama || t("Aktif")}` : t("Khusus Admin & Wakakur")}
+                {staffSignedIn ? `${isExamCommittee?t("Panitia Ujian"):"Admin"}: ${adminUser?.nama || t("Aktif")}` : t("Khusus Admin, Wakasek & Panitia Ujian")}
               </p>
             </div>
           </div>
@@ -746,12 +898,12 @@ export default function App() {
       )}
 
       {/* MAIN VIEWPORT WRAPPER */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
         
         {/* GLOBAL TOP HEADER */}
-        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 md:px-8 flex items-center justify-between gap-4 shrink-0 z-30">
+        <header className="neo-topbar h-16 bg-white border-b border-slate-200 px-3 sm:px-5 md:px-7 flex items-center justify-between gap-2 sm:gap-4 shrink-0 z-30">
           
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             {/* Desktop / Tablet Sidebar Toggle Button */}
             <button
               id="topheader-toggle-sidebar-btn"
@@ -765,6 +917,8 @@ export default function App() {
             {/* Mobile menu trigger */}
             <button
               id="open-mobile-menu-btn"
+              aria-label={t("Tampilkan Sidebar")}
+              aria-expanded={isMobileMenuOpen}
               onClick={() => setIsMobileMenuOpen(true)}
               className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100"
             >
@@ -772,7 +926,7 @@ export default function App() {
             </button>
 
             {/* Local autocomplete state: typing must never recalculate App-wide schedules. */}
-            <TeacherHeaderSearch teachers={teachers} selectedTeacher={selectedTeacher} onSelectTeacher={setSelectedTeacher} />
+            {needsRegular ? <TeacherHeaderSearch teachers={teachers} selectedTeacher={selectedTeacher} onSelectTeacher={setSelectedTeacher} /> : <span className="text-xs font-semibold break-words"><T>{examMode ? "Mode Ujian" : "Ujian"}</T></span>}
           </div>
 
           {/* Header Right Content */}
@@ -781,10 +935,10 @@ export default function App() {
             {/* Supabase is the ONLY live schedule database, regardless of Admin Mode. */}
             <button
               id="header-refresh-supabase-btn"
-              onClick={() => { void (isAdmin ? refreshFromSupabase() : refreshPublicSupabase(true)).catch(() => {}); }}
-              disabled={snapshotLoading}
+              onClick={() => { void reloadExamContext(); if(needsRegular) void (isAdmin ? refreshFromSupabase() : refreshPublicSupabase(true)).catch(() => {}); else if(!examAdminPage) setExamRefresh(v=>v+1); }}
+              disabled={(needsRegular && snapshotLoading)||examAdminPage}
               className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-700 border border-emerald-200 shadow-xs transition-all"
-              title={t("Segarkan jadwal langsung dari Supabase")}
+              title={t(examAdminPage ? "Gunakan Muat Ulang Data pada panel ujian." : "Segarkan jadwal langsung dari Supabase")}
             >
               <RefreshCw className={`w-3.5 h-3.5 ${snapshotLoading ? "animate-spin" : ""}`} />
               <span className="hidden sm:inline"><T>{"Muat Ulang Data"}</T></span>
@@ -820,27 +974,71 @@ export default function App() {
         </header>
 
         {/* PAGE CONTENT CONTAINER */}
-        <div className="flex-1 overflow-y-auto bg-slate-50 p-4 sm:p-6 md:p-8">
-          <div className="max-w-6xl mx-auto space-y-8">
-            {snapshotError && (
+        <div className="neo-content flex-1 min-h-0 overflow-y-auto bg-slate-50 p-3 sm:p-5 md:p-7">
+          <div className="neo-page max-w-[1440px] mx-auto space-y-5">
+            <div className="neo-page-context flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label={t("Navigasi Fitur Sistem")}>
+              <Home className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>NEO JADWAL</span><ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="text-slate-800 min-w-0 break-words" lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(activeNavItem?.label || "Dashboard")}</span>
+            </div>
+            {needsRegular && contextReady && authReady && activePage === "dashboard" && (
+              <section className="neo-hero" aria-labelledby="neo-workspace-heading">
+                <div className="neo-hero-copy min-w-0">
+                  <p className="neo-eyebrow">{t(isAdmin && staffWorkspace === "management" ? "Manajemen" : "Dashboard Guru")} · {new Intl.DateTimeFormat(language === "id" ? "id-ID" : language === "ar" ? "ar" : "en-GB", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${schoolToday}T00:00:00Z`))}</p>
+                  <h2 id="neo-workspace-heading">{t(isAdmin && staffWorkspace === "management" ? "Operasional sekolah" : "Ruang kerja guru")}</h2>
+                  <p className="neo-hero-description">{isAdmin && staffWorkspace === "management" ? t("Pantau kebutuhan operasional dan buka antrean kerja.") : selectedTeacher || t("Pilih guru untuk melihat jadwal dan tugas.")}</p>
+                </div>
+                <div className="neo-hero-actions">
+                  {isAdmin && staffWorkspace === "management" ? <>
+                    <button type="button" onClick={() => setActivePage("action-center")} className="neo-action neo-action-primary"><BellRing className="w-4 h-4" aria-hidden="true" /> <T>{"Action Center"}</T></button>
+                    <button type="button" onClick={() => setActivePage("input-pengganti")} className="neo-action neo-action-secondary"><UserPlus className="w-4 h-4" aria-hidden="true" /> <T>{"Input Badal"}</T></button>
+                  </> : <>
+                    <button type="button" onClick={() => setActivePage("jadwal-lengkap")} className="neo-action neo-action-primary"><Calendar className="w-4 h-4" aria-hidden="true" /> <T>{"Jadwal Pribadi"}</T></button>
+                    <button type="button" onClick={() => setActivePage("ajukan-izin")} className="neo-action neo-action-secondary"><ClipboardCheck className="w-4 h-4" aria-hidden="true" /> <T>{"Ajukan Izin"}</T></button>
+                  </>}
+                </div>
+              </section>
+            )}
+            {!contextReady||!authReady ? <p role="status"><T>Memuat halaman…</T></p> : null}
+            {contextError&&<div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 break-words"><T>Informasi periode ujian belum dapat dimuat.</T> {contextError}</div>}
+            {contextReady&&authReady&&isExamPage(activePage)&&!contextError&&<Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamScheduleWorkspace page={activePage} events={examEvents} today={schoolToday} refresh={examRefresh} selectedTeacher={selectedTeacher} onTeacher={setSelectedTeacher} isAdmin={isAdmin}/></Suspense>}
+            {contextReady&&authReady&&!contextError&&(activePage === "exam-leave" || activePage === "exam-leave-approval") && (activePage === "exam-leave-approval" && !isAdmin ? <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/> : <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><React.Fragment key={activePage}><ExamLeaveWorkspace approval={activePage === "exam-leave-approval"} events={examEvents} today={schoolToday} selectedTeacher={selectedTeacher} onTeacher={setSelectedTeacher} onChanged={()=>setExamRefresh(v=>v+1)}/></React.Fragment></Suspense>)}
+            {contextReady&&authReady&&!contextError&&activePage === "exam-controlling" && (isAdmin ? <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamControllingWorkspace events={examEvents} today={schoolToday}/></Suspense> : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}
+            {contextReady&&authReady&&!contextError&&activePage === "exam-committee" && (isAdmin ? <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamCommitteeWorkspace today={schoolToday}/></Suspense> : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}
+            {contextReady&&authReady&&!contextError&&activePage === "exam-analytics" && (staffSignedIn ? <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamAnalyticsWorkspace events={examEvents} today={schoolToday}/></Suspense> : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}
+            {contextReady&&authReady&&!contextError&&activePage === "exam-log" && (staffSignedIn ? <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamLogWorkspace events={examEvents} today={schoolToday} readOnly={!isAdmin}/></Suspense> : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}
+            {contextReady&&authReady&&!contextError&&(activePage === "exam-badal" || activePage === "exam-availability") && ((isAdmin || (isExamCommittee && activePage === "exam-availability")) ? <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><React.Fragment key={activePage}><ExamBadalWorkspace events={examEvents} today={schoolToday} availability={activePage === "exam-availability"}/></React.Fragment></Suspense> : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}
+            {contextReady&&authReady&&(activePage === "exam-periods" || activePage === "exam-import") && (isAdmin ? (<Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamFoundationAdmin page={activePage} onNavigate={setActivePage}/></Suspense>) : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}
+            {needsRegular && snapshotError && (
               <div role="alert" className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-red-800 text-sm">
                 <strong>Jadwal Supabase belum dapat dimuat.</strong> {snapshotError}
                 <p className="mt-1">Tidak ada fallback ke Google Sheets atau jadwal lama. Tekan Muat Ulang Data untuk mencoba lagi.</p>
               </div>
             )}
-            {versionNotice && !snapshotLoading && !snapshotError && (
+            {needsRegular && versionNotice && !snapshotLoading && !snapshotError && (
               <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-amber-900 text-sm">
                 <T>{"Data jadwal berubah. Tekan Muat Ulang Data setelah menyelesaikan pekerjaan Anda."}</T>
               </p>
             )}
-            {snapshotLoading && <p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm">Memuat jadwal terkini dari Supabase…</p>}
+            {needsRegular && contextReady && authReady && (snapshotLoading || (!snapshotLoaded&&!snapshotError)) && <p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm">Memuat jadwal terkini dari Supabase…</p>}
             
             {/* Never render a stale/empty schedule as if it were the live school timetable. */}
-            {!snapshotLoading && !snapshotError && (<Suspense fallback={<p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm"><T>{"Memuat halaman…"}</T></p>}>
+            {needsRegular && contextReady && authReady && snapshotLoaded && !snapshotLoading && !snapshotError && (<Suspense fallback={<p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm"><T>{"Memuat halaman…"}</T></p>}>
             {/* Dynamic Page Routing */}
-            {activePage === "dashboard" && (
+            {activePage === "dashboard" && isAdmin && (
+              <div className="neo-workspace-switch" role="group" aria-label={t("Pilih ruang kerja")}>
+                <button type="button" aria-pressed={staffWorkspace === "management"} onClick={() => setStaffWorkspace("management")}><BarChart3 size={17} aria-hidden="true"/><T>{"Manajemen"}</T></button>
+                <button type="button" aria-pressed={staffWorkspace === "teacher"} onClick={() => setStaffWorkspace("teacher")}><Users size={17} aria-hidden="true"/><T>{"Dashboard Guru"}</T></button>
+              </div>
+            )}
+            {activePage === "dashboard" && isAdmin && staffWorkspace === "management" && (
+              <ManagementWorkspace teachers={teachers} logs={logs} schoolToday={schoolToday} onNavigate={setActivePage} onSelectTeacher={setSelectedTeacher}/>
+            )}
+            {activePage === "dashboard" && (!isAdmin || staffWorkspace === "teacher") && (
               <Dashboard 
                 calendarAuthEpoch={calendarAuthEpoch}
+                schoolToday={schoolToday}
+                missingTaskCount={missingTeacherTaskCount}
                 teachers={teachers}
                 schedules={schedules}
                 logs={logs}
@@ -1167,6 +1365,8 @@ export default function App() {
               )
             )}
 
+
+
             {activePage === "academic-calendar" && (
               isAdmin ? (
                 <AcademicCalendarAdmin
@@ -1243,11 +1443,25 @@ export default function App() {
           </div>
 
           {/* Minimalist Sub-Footer */}
-          <div className="max-w-6xl mx-auto mt-12 pt-6 border-t border-slate-200/60 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-400">
-            <p className="font-semibold text-slate-500">E-JADWAL © 2026 • Istiqomah's House of Harmony Team & AL-WILDAN INTERNASIONAL ISLAMIC SCHOOL 10 JAKARTA</p>
+          <div className="max-w-[1440px] mx-auto mt-12 pt-6 border-t border-slate-200/60 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-slate-400">
+            <p className="font-semibold text-slate-500">NEO JADWAL © 2026 • Istiqomah's House of Harmony Team & AL-WILDAN INTERNASIONAL ISLAMIC SCHOOL 10 JAKARTA</p>
+            {(inMobilePreview || window.parent === window) && <button type="button" onClick={switchViewport} className={`neo-preview-footer-button ${inMobilePreview ? "" : "hidden md:inline-flex"}`} title={t("Beralih tampilan akan memuat ulang halaman.")}>
+              {inMobilePreview ? <Monitor className="w-4 h-4" aria-hidden="true"/> : <Smartphone className="w-4 h-4" aria-hidden="true"/>}
+              <T>{inMobilePreview ? "Kembali ke Desktop" : "Pratinjau Mobile"}</T>
+            </button>}
           </div>
         </div>
-
+        {/* Mobile shortcuts are navigation only: role gates and existing page handlers stay intact. */}
+        <nav className="neo-mobile-bar lg:hidden" aria-label={t("Navigasi Fitur Sistem")}>
+          {mobileShortcuts.map(item => {
+            const Icon = item.icon;
+            const label = item.id === "dashboard" ? "Dashboard" : item.label;
+            return <button key={item.id} type="button" aria-current={activePage === item.id ? "page" : undefined} onClick={() => { setActivePage(item.id as ActivePage); setIsMobileMenuOpen(false); }}>
+              <Icon className="w-5 h-5" aria-hidden="true" /><span lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(label)}</span>
+            </button>;
+          })}
+          <button type="button" aria-expanded={isMobileMenuOpen} onClick={() => setIsMobileMenuOpen(true)}><Menu className="w-5 h-5" aria-hidden="true" /><span>{t("Menu")}</span></button>
+        </nav>
       </div>
 
       {scheduleEditorState && isAdmin && (
@@ -1272,9 +1486,14 @@ export default function App() {
           onLogin={async (email, password) => {
             try {
               await signInWithPassword({ email: email.trim(), password });
-              const { context } = await refreshFromSupabase();
+              const context = await getCurrentUserContext();
+              if(!context || !context.roles.some(role=>role === "ADMIN" || role === "WAKASEK" || role === "EXAM_COMMITTEE")) throw new Error("Session ADMIN/WAKASEK/Panitia Ujian Supabase diperlukan.");
+              const committee = !context.roles.some(role=>role==="ADMIN"||role==="WAKASEK") && context.roles.includes("EXAM_COMMITTEE");
+              setIsExamCommittee(committee);
+              if(committee){manualContext.current={date:getSchoolTodayISO(),mode:"exam"};setExamMode(true);pageRef.current="exam-log";setActivePage("exam-log");}
               const matched: AdminAccount = { id: context.user.email || context.user.id, password: "", nama: context.displayName };
-              setIsAdmin(true);
+              if(needsRegular) setSnapshotLoading(true);
+              setIsAdmin(!committee);
               setCalendarAuthEpoch(v => v + 1);
               setAdminUser(matched);
               localStorage.setItem("db_admin_user", JSON.stringify(matched));
@@ -1282,7 +1501,7 @@ export default function App() {
             } catch (err) {
               try { await signOut(); } catch { /* preserve original login error */ }
               // Failed admin login must restore public data and clear privileged snapshot.
-              try { await refreshPublicSupabase(true); } catch { /* preserve original login error */ }
+              if(needsRegular) { try { await refreshPublicSupabase(true); } catch { /* preserve original login error */ } }
               throw err;
             }
           }}

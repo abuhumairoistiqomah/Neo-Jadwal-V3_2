@@ -33,7 +33,7 @@ import { saveStoredTaskAccess } from "../domain/taskRecovery";
 import { uploadPublicLeaveTaskFile, type PublicLeaveTaskUploadResult } from "../infrastructure/drive/publicLeaveTaskDriveBridge";
 import { SupabasePublicLeaveRepository, submitStaffLeaveRequest, type ExistingLeaveFreeCorrection, type PendingManagementEvidence } from "../infrastructure/repositories/supabasePublicLeaveRepository";
 import type { PublicLeaveSubmitResult } from "../infrastructure/repositories/publicLeaveRepository";
-import { buildManagementLeavePermissionMessage } from "../domain/whatsappTemplates";
+import { buildManagementLeavePermissionMessage, MANAGEMENT_LEAVE_WHATSAPP } from "../domain/whatsappTemplates";
 import { isSupabaseConfigured } from "../infrastructure/supabase/client";
 import { SupabasePublicScheduleRepository } from "../infrastructure/repositories/supabasePublicScheduleRepository";
 import { evidenceExtension } from "../domain/managementLeaveEvidence";
@@ -518,7 +518,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="neo-operations neo-leave-request space-y-6">
       {evidenceModalOpen && (
         <div role="presentation" className="fixed inset-0 z-[100] bg-slate-950/60 flex items-center justify-center p-4">
           <div role="alertdialog" aria-modal="true" aria-labelledby="required-evidence-title" aria-describedby="required-evidence-description" className="w-full max-w-md rounded-2xl bg-white shadow-2xl p-6 space-y-3">
@@ -528,7 +528,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
           </div>
         </div>
       )}
-      <div className="flex items-start gap-3">
+      <div className="neo-op-heading flex items-start gap-3">
         <button
           type="button"
           onClick={onBack}
@@ -613,8 +613,9 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="grid lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)] gap-6 items-start">
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-5">
+        <form onSubmit={handleSubmit} className="neo-op-leave-form grid lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)] gap-6 items-start">
+          <div className="neo-op-surface bg-white rounded-3xl border border-slate-200 shadow-sm p-3 sm:p-6 space-y-5">
+            <div className="neo-op-section-label"><span>1</span><T>{"Data izin"}</T></div>
             <div>
               <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500"><T>{"Nama Guru"}</T></label>
               <div className="mt-2">
@@ -725,7 +726,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               </div>
               <p className="text-xs text-amber-900"><T>{"Upload screenshot WhatsApp dari manajemen yang menyatakan izin diberikan. JPG, PNG, atau WEBP (maksimal 5 MB). Bukti disimpan privat dan hanya petugas berwenang yang dapat melihatnya."}</T></p>
               <a
-                href={`https://wa.me/6281325245959?text=${encodeURIComponent(buildManagementLeavePermissionMessage({
+                href={`https://wa.me/${MANAGEMENT_LEAVE_WHATSAPP}?text=${encodeURIComponent(buildManagementLeavePermissionMessage({
                   reason, detail, scheduleDate, requestType,
                   selectedPeriods: selectedSlots.map((slot) => slot.period),
                 }))}`}
@@ -820,7 +821,8 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
           </div>
 
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden lg:sticky lg:top-4">
-            <div className="px-5 py-4 bg-slate-900 text-white">
+            <div className="neo-op-dark-heading px-5 py-4 bg-slate-900 text-white">
+              <div className="neo-op-section-label"><span>2</span><T>{"Periode izin dan tugas"}</T></div>
               <div className="flex items-center gap-2 font-black"><Clock3 className="w-5 h-5 text-emerald-300" /> <T>{"JP Ketidakhadiran"}</T></div>
               <div className="text-xs text-slate-300 mt-1"><T>{"JP-0 Homeroom digantikan hanya bila tugasnya aktif. Guru boleh mengajukan izin meski semua JP FREE; JP FREE tidak membuat badal."}</T></div>
             </div>

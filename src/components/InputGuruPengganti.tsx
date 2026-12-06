@@ -1609,7 +1609,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="neo-operations neo-inval space-y-6">
       {/* Back Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
@@ -1628,8 +1628,8 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
       </div>
 
       {/* Main Container */}
-      <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
-        <div className="mb-6 pb-6 border-b border-gray-50">
+      <div className="neo-op-surface bg-white rounded-2xl border border-gray-100 p-4 sm:p-6 shadow-sm">
+        <div className="neo-op-heading mb-6 pb-6 border-b border-gray-50">
           <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
             <UserCheck className="w-5 h-5 text-indigo-500" />
             {officialDutySlots ? "Tentukan Badal • Tugas Resmi Sekolah" : approvedWaitingSession ? "Tentukan Badal • Izin Disetujui" : "Input Guru Pengganti (Inval)"}
@@ -1677,6 +1677,9 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
           {dutyState.error ? `Tidak dapat membaca penugasan kegiatan: ${dutyState.error}. Rekomendasi badal diblokir untuk keamanan.` : 'Memverifikasi penugasan kegiatan dan libur pengganti…'}
         </div>}
         <form onSubmit={handleSubmit} className="space-y-6">
+          <ol className="neo-op-steps" aria-label="Badal">
+            {["Data izin", "Pilih guru Badal", "Simpan penugasan"].map((label, index) => <li key={label} aria-current={index === (generatedRows.length ? (generatedRows.every(row => Boolean(row.selectedPengganti)) ? 2 : 1) : 0) ? "step" : undefined}><span className="neo-op-step-number" aria-hidden="true">{index + 1}</span><span className="neo-op-step-label"><T>{label}</T></span></li>)}
+          </ol>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             
             {/* Field A: Tanggal */}
@@ -1975,7 +1978,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
               type="button"
               id="generate-replacement-rows"
               onClick={handleGenerate}
-              className="w-full sm:w-auto px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 text-sm"
+              className="neo-op-primary w-full sm:w-auto px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 text-sm"
             >
               <Plus className="w-4 h-4" />
               {officialDutySlots ? "Analisis Kebutuhan Badal" : approvedWaitingSession ? "Analisis Badal Pengajuan Izin" : "Generate Baris Pengganti"}
@@ -2001,6 +2004,11 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
                 </span>
               </div>
 
+              <div className="neo-op-progress" role="status">
+                <div className="neo-op-progress-label"><strong><T>{"Pilihan pengganti"}</T></strong><span>{generatedRows.filter(row => Boolean(row.selectedPengganti)).length} / {generatedRows.length} <T>{"sesi"}</T></span></div>
+                <progress max={generatedRows.length} value={generatedRows.filter(row => Boolean(row.selectedPengganti)).length} aria-label="Badal"/>
+                <p><T>{"Jumlah pilihan, bukan konfirmasi validasi atau penyimpanan."}</T></p>
+              </div>
               {/* Grid of Slots to fill */}
               <div className="space-y-4">
                 {generatedRows.map((row, index) => {
@@ -2010,7 +2018,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
                   return (
                     <div 
                       key={`${row.jam_ke}-${row.kelas}-${index}`}
-                      className="p-5 bg-gray-50 border border-gray-200/60 hover:border-indigo-100 rounded-2xl transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      className="neo-op-assignment p-3 sm:p-5 bg-gray-50 border border-gray-200/60 hover:border-indigo-100 rounded-2xl transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                     >
                       
                       {/* Left: Info about what's missing */}
@@ -2472,7 +2480,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
               </div>}
 
               {/* Submit Button */}
-              <div className="pt-4 border-t border-gray-50 flex justify-end">
+              <div className="neo-op-save pt-4 border-t border-gray-50 flex justify-end">
                 <button
                   type="submit"
                   id="submit-replacement-logs"

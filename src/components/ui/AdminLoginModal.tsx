@@ -18,7 +18,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onClose, onLog
     <div className="bg-white rounded-xl max-w-sm w-full border border-slate-200 p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
       <div className="flex justify-between items-center pb-2 border-b border-slate-100">
         <h3 className="font-bold text-slate-800 text-sm sm:text-base flex items-center gap-2">
-          <LogIn className="w-4 h-4 text-blue-600" />Login Administrator
+          <LogIn className="w-4 h-4 text-blue-600" /><T>Login Staf</T>
         </h3>
         <button type="button" id="close-login-modal-btn" disabled={busy} onClick={onClose}
           className="text-slate-400 hover:text-slate-600 text-lg font-bold disabled:opacity-50">×</button>
@@ -32,7 +32,7 @@ export const AdminLoginModal: React.FC<AdminLoginModalProps> = ({ onClose, onLog
         finally { setBusy(false); }
       }} className="space-y-4 text-xs">
         <div className="space-y-1">
-          <label htmlFor="login-id-input" className="block font-bold text-slate-600">Email Supabase Admin / Wakasek</label>
+          <label htmlFor="login-id-input" className="block font-bold text-slate-600"><T>Email Supabase Admin / Wakasek / Panitia Ujian</T></label>
           <input id="login-id-input" type="text" required autoComplete="username" placeholder="Masukkan ID..."
             value={email} onChange={(event) => setEmail(event.target.value)}
             className="w-full bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 rounded-lg p-2.5 focus:outline-none transition-colors" />

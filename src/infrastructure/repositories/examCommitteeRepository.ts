@@ -1,0 +1,4 @@
+import {requireSupabaseClient} from '../supabase/client';
+import {isExamCommitteeData,type ExamCommitteeData,type ExamUrgency} from '../../domain/examCommittee';
+export async function readExamCommittee(event:string):Promise<ExamCommitteeData>{const {data,error}=await requireSupabaseClient().rpc('ejadwal_exam_committee_read_v1',{p_event_id:event});if(error)throw new Error(error.message);if(!isExamCommitteeData(data,event))throw new Error('Invalid committee response');return data;}
+export async function writeExamCommittee(event:string,expected:string,teacher:string,urgency:ExamUrgency,duty:string,archive:boolean):Promise<void>{const {error}=await requireSupabaseClient().rpc('ejadwal_exam_committee_write_v1',{p_event_id:event,p_expected:expected,p_teacher:teacher,p_urgency:urgency,p_duty:duty,p_archive:archive});if(error)throw new Error(error.message);}

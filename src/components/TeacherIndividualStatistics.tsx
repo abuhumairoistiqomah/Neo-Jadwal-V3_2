@@ -1,3 +1,4 @@
+import { InfoHint } from "./ui/InfoHint";
 import {formatPermissionEventCounts} from "../domain/permissionPatternStatistics";
 import React, { useEffect, useMemo, useState, useRef } from 'react';
 import { ArrowLeft, BarChart3, CalendarDays, FileDown, RefreshCw, ShieldAlert, UserRound } from 'lucide-react';
@@ -48,10 +49,10 @@ const dayName = (date:string) => {
   return DAYS[(new Date(Date.UTC(year,month-1,day)).getUTCDay()+6)%7] || '—';
 };
 function Metric({label,value,description}:{label:string;value:string|number;description:string}) {
-  return <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-    <p className="text-xs font-black uppercase tracking-wide text-slate-500">{label}</p>
-    <p className="mt-2 text-3xl font-black text-slate-900">{value}</p>
-    <p className="mt-1 text-xs leading-relaxed text-slate-500">{description}</p>
+  return <div className="neo-analytics-kpi rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <p className="text-xs font-black uppercase tracking-wide text-slate-500">{label}<InfoHint>{description}</InfoHint></p>
+    <p className="neo-analytics-value mt-2 text-3xl font-black text-slate-900">{value}</p>
+
   </div>;
 }
 const toneFor = (absent:number,scheduled:number) => {
@@ -140,7 +141,7 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
   const selectedScheduled = stats?.expectedTeachingJp || 0;
   const needMoreData = selected.reduce((count,day)=>count+day.byPeriod.filter(cell=>cell.scheduled>=5).length,0)===0;
 
-  return <div id="individual-teacher-report" className="space-y-6 pb-8">
+  return <div id="individual-teacher-report" className="neo-analytics space-y-6 pb-8">
     <style>{`@media print {
       @page { size: A4 landscape; margin: 12mm; }
       body * { visibility: hidden !important; }
@@ -175,15 +176,15 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
           <input type="date" value={end} max={today} onChange={e=>setEnd(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-3 text-sm"/>
         </label>
       </div>
-      <button type="button" disabled={loading||!teacherId} onClick={()=>void load()} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-black text-white disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading?'animate-spin':''}`}/>{loading?'Menghitung...':'Tampilkan Statistik'}</button>
+      <button type="button" disabled={loading||!teacherId} onClick={()=>void load()} className="neo-analytics-primary inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-black text-white disabled:opacity-50"><RefreshCw className={`h-4 w-4 ${loading?'animate-spin':''}`}/>{loading?'Menghitung...':'Tampilkan Statistik'}</button>
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
     </section>
     {!teacherId && <p className="rounded-xl bg-slate-100 p-5 text-sm text-slate-500">Pilih satu guru untuk melihat statistiknya.</p>}
     {stats && profile && teacher && <>
       <TeacherV319OperationalSummary teacher={teacher} profile={profile} schedules={schedules} incidentals={incidentals} calendar={academicEvents} logs={logs}/>
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3 print-safe">
-        <h2 className="text-lg font-black text-slate-900">Pola Izin Kedatangan dan Kepulangan</h2>
-        <p className="text-xs text-slate-600">{formatDay(profile.dateStart)} – {formatDay(profile.dateEnd)} · Total (Pribadi/Tugas). Satu kejadian per tanggal per jenis; semua kategori. Lain = campuran/belum dikategorikan. Hanya izin APPROVED, bukan presensi fisik.</p>
+      <section className="neo-analytics-panel rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3 print-safe">
+        <h2 className="text-lg font-black text-slate-900 flex flex-wrap items-center gap-1">Pola Izin Kedatangan dan Kepulangan <InfoHint>Satu kejadian per tanggal per jenis; semua kategori. Lain = campuran/belum dikategorikan. Hanya izin APPROVED, bukan presensi fisik.</InfoHint></h2>
+        <p className="text-xs text-slate-600">{formatDay(profile.dateStart)} – {formatDay(profile.dateEnd)} · Total (Pribadi/Tugas) · Bukan presensi fisik.</p>
         {profile.permissionPatternError && <p role="alert" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">Statistik pola izin belum tersedia: {profile.permissionPatternError}</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <Metric label="Izin datang terlambat" value={formatPermissionEventCounts(profile.permissionPatterns?.late)} description="Izin awal hari kerja, masih ada periode berikutnya tanpa izin."/>
@@ -191,9 +192,9 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
         </div>
         {profile.permissionPatterns && profile.permissionPatterns.reviewDays>0 && <p className="text-xs font-semibold text-amber-900">{profile.permissionPatterns.reviewDays} hari perlu review; tidak dihitung dalam kedua indikator.</p>}
       </section>
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3">
-        <h2 className="text-lg font-black text-slate-900">Jenis Ketidaktersediaan Mengajar — V3.20</h2>
-        <p className="text-xs text-slate-600">Sumber resmi: pengajuan APPROVED dan tugas resmi dari Aturan Guru Badal. Hari tiap kategori dapat beririsan; JP unik berdasarkan tanggal + JP. Bukan verifikasi presensi fisik.</p>
+      <section className="neo-analytics-panel rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3">
+        <h2 className="text-lg font-black text-slate-900 flex flex-wrap items-center gap-1">Jenis Ketidaktersediaan Mengajar <InfoHint>Sumber resmi: pengajuan APPROVED dan tugas resmi dari Aturan Guru Badal. Hari tiap kategori dapat beririsan; JP unik berdasarkan tanggal + JP. Bukan verifikasi presensi fisik. Data lama tanpa kategori tetap Belum Dikategorikan. Kategori Tugas Sekolah tidak otomatis dihitung sebagai JP mengajar efektif.</InfoHint></h2>
+        
         <div className="grid sm:grid-cols-3 gap-3">
           {(['PERSONAL','SCHOOL_DUTY','UNCLASSIFIED'] as const).map(category=><div key={category} className="rounded-xl border bg-slate-50 p-3">
             <div className="text-xs font-bold text-slate-600">{absenceCategoryLabel(category)}</div>
@@ -201,7 +202,7 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
             <div className="text-xs text-slate-500">{stats.categoryBreakdown[category].days} hari • {stats.categoryBreakdown[category].otherJp} JP0/Free</div>
           </div>)}
         </div>
-        <p className="text-xs text-amber-800">Data lama tanpa kategori tetap Belum Dikategorikan. Kategori Tugas Sekolah tidak otomatis dihitung sebagai JP mengajar efektif.</p>
+        
       </section>
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metric label="JP izin mengajar" value={`${stats.recordedTeachingLeaveJp} JP`} description="Hanya JP1–JP6 yang ditinggalkan; tidak menghitung JP0/Free."/>
@@ -217,11 +218,11 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
       </div>
       <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-relaxed text-amber-950">
         <ShieldAlert className="h-5 w-5 shrink-0"/>
-        <p><strong>Catatan validitas:</strong> JP izin berasal dari permohonan APPROVED dan log badal historis aktif yang dideduplikasi. Penyebut mengajar direkonstruksi memakai <strong>jadwal efektif dari data saat ini</strong>, bukan snapshot historis yang dijamin. Rasio operasional adalah <strong>estimasi</strong> berdasarkan JP wajib hadir Senin–Kamis 1–6, Jumat 1–3, dan JP0 bagi wali/pendamping (libur seluruh sekolah dikecualikan bila tercatat). Jangan jadikan angka ini dasar tunggal penindakan atau penolakan izin.</p>
+        <div><strong>Catatan validitas:</strong> Rasio operasional adalah estimasi; jangan gunakan sebagai dasar tunggal penindakan atau penolakan izin. <InfoHint><strong>Catatan validitas:</strong> JP izin berasal dari permohonan APPROVED dan log badal historis aktif yang dideduplikasi. Penyebut mengajar direkonstruksi memakai <strong>jadwal efektif dari data saat ini</strong>, bukan snapshot historis yang dijamin. Rasio operasional adalah <strong>estimasi</strong> berdasarkan JP wajib hadir Senin–Kamis 1–6, Jumat 1–3, dan JP0 bagi wali/pendamping (libur seluruh sekolah dikecualikan bila tercatat). Jangan jadikan angka ini dasar tunggal penindakan atau penolakan izin.</InfoHint></div>
       </div>
       {stats.unmatchedHistoricalLeaveJp>0 && <p className="rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm font-semibold text-orange-900">Ada {stats.unmatchedHistoricalLeaveJp} JP izin mengajar historis yang tidak cocok dengan jadwal efektif saat ini. Tetap dihitung sebagai JP izin, tetapi tidak masuk rasio mengajar maupun heatmap agar tidak menghasilkan persentase palsu.</p>}
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-4">
-        <h2 className="flex items-center gap-2 text-lg font-black text-slate-900"><BarChart3 className="h-5 w-5 text-indigo-600"/> Heatmap pola izin — Hari × JP</h2>
+      <section className="neo-analytics-panel rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-4">
+        <h2 className="flex flex-wrap items-center gap-2 text-lg font-black text-slate-900"><BarChart3 className="h-5 w-5 text-indigo-600"/> Heatmap pola izin — Hari × JP <InfoHint>Penyebut tetap semua kesempatan mengajar pada slot itu, untuk setiap mode. Misalnya 2 izin parsial dari 8 kali Senin JP4 = 25%. Nilai 0/0 berarti tidak ada kesempatan mengajar, bukan bukti selalu hadir.</InfoHint></h2>
         <div className="no-print flex flex-wrap gap-2" role="group" aria-label="Jenis izin yang dianalisis">
           {SCOPES.map(choice=><button key={choice.id} type="button" aria-pressed={mode===choice.id} onClick={()=>{setMode(choice.id);setShowAllDates(false);}} className={`rounded-lg border px-3 py-2 text-xs font-bold ${mode===choice.id?'bg-indigo-600 border-indigo-600 text-white':'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'}`}>{choice.label}</button>)}
         </div>
@@ -245,18 +246,18 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
             <td className="p-2 font-black">{d.absentTeachingJp}/{d.scheduledJp}<span className="block text-slate-500">{pct(d.absentTeachingJp,d.scheduledJp)}</span></td>
           </tr>)}</tbody>
         </table></div>
-        <p className="text-xs text-slate-600">Penyebut tetap semua kesempatan mengajar pada slot itu, untuk setiap mode. Misalnya 2 izin parsial dari 8 kali Senin JP4 = 25%. Nilai 0/0 berarti tidak ada kesempatan mengajar, bukan bukti selalu hadir.</p>
+        
         {needMoreData && <p className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">Banyak sel belum mempunyai setidaknya 5 kesempatan mengajar pada periode ini. Perpanjang periode sebelum menyimpulkan kecenderungan.</p>}
       </section>
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3">
+      <section className="neo-analytics-panel rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3">
         <h2 className="text-lg font-black text-slate-900">Slot dengan konsentrasi izin untuk ditinjau</h2>
         <p className="text-xs text-slate-600">Daftar eksploratif sesuai mode di atas: minimal 5 kesempatan dan 2 JP izin pada slot yang sama. Bukan deteksi niat, diagnosis, atau dasar otomatis membatasi izin.</p>
         {reviewSlotsForMode.length===0 ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-500">Belum ada slot yang memenuhi batas data minimal untuk peninjauan.</p>
           : <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{reviewSlotsForMode.slice(0,6).map(slot=><div key={`${slot.weekday}-${slot.period}`} className="rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-sm font-extrabold text-amber-950">{DAYS[slot.weekday-1]} • JP{slot.period}</p><p className="text-xl font-black">{slot.percent.toFixed(1)}%</p><p className="text-xs">{slot.absent} JP izin / {slot.scheduled} kesempatan</p></div>)}</div>}
       </section>
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3">
-        <h2 className="flex items-center gap-2 text-lg font-black"><CalendarDays className="h-5 w-5 text-indigo-600"/> Kronologi per tanggal dan JP</h2>
-        <p className="text-sm text-slate-500">Satu baris = satu tanggal. Tanda berwarna menunjukkan JP mengajar yang ditinggalkan; JP Free dan JP0 ditampilkan terpisah. Gunakan filter di atas untuk melihat jenis izin.</p>
+      <section className="neo-analytics-panel rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-3">
+        <h2 className="flex flex-wrap items-center gap-2 text-lg font-black"><CalendarDays className="h-5 w-5 text-indigo-600"/> Kronologi per tanggal dan JP <InfoHint>Satu baris = satu tanggal. Tanda berwarna menunjukkan JP mengajar yang ditinggalkan; JP Free dan JP0 ditampilkan terpisah. Gunakan filter di atas untuk melihat jenis izin.</InfoHint></h2>
+        
         <div className="no-print flex flex-wrap items-center gap-3">
           <label className="text-xs font-bold text-slate-600">Hari:
             <select value={weekdayFilter} onChange={e=>{setWeekdayFilter(e.target.value);setShowAllDates(false);}} className="ml-2 rounded-lg border border-slate-200 bg-white p-2"><option value="ALL">Semua hari</option>{DAYS.map(day=><option key={day} value={day}>{day}</option>)}</select>
@@ -278,7 +279,7 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
         {!showAllDates && affectedDates.length>30 && <button type="button" onClick={()=>setShowAllDates(true)} className="no-print text-sm font-bold text-blue-700">Tampilkan seluruh {affectedDates.length} tanggal</button>}
         <p className="text-xs text-slate-500">I = JP izin mengajar, • = ada jadwal, — = tidak terjadwal. Catatan legacy yang tidak cocok dengan jadwal saat ini ditandai sebagai ketidakcocokan di bagian atas dan tidak diposisikan sebagai izin pada slot grafis.</p>
       </section>
-      <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-4">
+      <section className="neo-analytics-panel rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm space-y-4">
         <h2 className="text-lg font-black text-slate-900">Rekap seluruh alasan izin (internal)</h2>
         <p className="text-sm text-slate-600">Menampilkan alasan <strong>persis sesuai catatan izin</strong>, termasuk pendampingan lomba, tugas sekolah, keperluan keluarga, sakit, atau alasan lain. Tidak hanya izin sakit.</p>
         <div className="no-print flex flex-col gap-3 sm:flex-row sm:items-center">

@@ -342,8 +342,8 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div className="neo-operations neo-approval space-y-6">
+      <div className="neo-op-heading flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <button onClick={goBack} className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-slate-800 mb-2">
             <ArrowLeft className="w-4 h-4" /> Kembali
@@ -399,18 +399,24 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
 
       {isStaff && (
         <>
-          <section className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <nav className="neo-op-queue-nav" aria-label="Persetujuan Izin">
+            <button type="button" onClick={() => document.getElementById("neo-pending-approval")?.scrollIntoView({block:"start"})}><T>{"Antrean Persetujuan"}</T><strong>{loading || error ? "—" : requests.length}</strong></button>
+            <button type="button" onClick={() => document.getElementById("neo-waiting-badal")?.scrollIntoView({block:"start"})}><T>{"Waiting List Badal"}</T><strong>{loading || error ? "—" : waitingSessions.length}</strong></button>
+          </nav>
+          <section id="neo-pending-approval" className="neo-op-queue rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="font-black text-lg text-slate-900">Antrean Persetujuan</h2>
                 <p className="text-xs text-slate-500 mt-0.5">Pengajuan baru belum dicarikan guru badal sampai tombol Setujui ditekan.</p>
               </div>
-              <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-black">{requests.length} MENUNGGU</span>
+              <span className="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-black">{loading || error ? "—" : requests.length} MENUNGGU</span>
             </div>
 
             <div className="p-5 space-y-4">
               {loading && requests.length === 0 ? (
-                <div className="text-sm text-slate-500 py-8 text-center">Memuat antrean...</div>
+                <div className="text-sm text-slate-500 py-8 text-center"><T>{"Memuat antrean..."}</T></div>
+              ) : error && requests.length === 0 ? (
+                <p role="status" className="text-sm text-slate-600"><T>{"Antrean belum terverifikasi. Periksa pesan error dan muat ulang."}</T></p>
               ) : requests.length === 0 ? (
                 <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 py-10 text-center">
                   <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
@@ -425,7 +431,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
                   slotByPeriod.set(slot.period, list);
                 }
                 return (
-                  <article key={request.id} className="rounded-2xl border border-slate-200 p-4 md:p-5 space-y-4">
+                  <article key={request.id} className="neo-op-record rounded-2xl border border-slate-200 p-3 sm:p-4 md:p-5 space-y-4">
                     <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-3">
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -447,7 +453,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
                         )}
                         <p className="text-[10px] text-slate-400 mt-1">Screenshot adalah lampiran; keasliannya tetap harus diverifikasi oleh petugas.</p>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2 text-center min-w-[240px]">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2 text-center min-w-0 lg:min-w-[240px]">
                         <div className="rounded-xl bg-slate-50 p-2"><div className="text-lg font-black">{summary.periodCount}</div><div className="text-[10px] text-slate-500">JP IZIN</div></div>
                         <div className="rounded-xl bg-indigo-50 p-2"><div className="text-lg font-black text-indigo-700">{summary.teachingPeriodCount}</div><div className="text-[10px] text-indigo-600">TEACHING</div></div>
                         <div className="rounded-xl bg-sky-50 p-2"><div className="text-lg font-black text-sky-700">{summary.freePeriodCount}</div><div className="text-[10px] text-sky-600">JP FREE</div></div>
@@ -520,16 +526,20 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
             </div>
           </section>
 
-          <section className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+          <section id="neo-waiting-badal" className="neo-op-queue rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h2 className="font-black text-lg text-slate-900">Waiting List Badal</h2>
                 <p className="text-xs text-slate-500 mt-0.5">Hanya approval TEACHING hari ini + ke depan. Yang tanggalnya sudah lewat otomatis diarsipkan EXPIRED; kelas gabungan tetap satu sesi operator.</p>
               </div>
-              <span className="px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-black">{waitingSessions.length} SESI</span>
+              <span className="px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-black">{loading || error ? "—" : waitingSessions.length} SESI</span>
             </div>
             <div className="p-5 space-y-3">
-              {waitingSessions.length === 0 ? (
+              {loading && waitingSessions.length === 0 ? (
+                <p className="text-sm text-slate-500"><T>{"Memuat antrean..."}</T></p>
+              ) : error && waitingSessions.length === 0 ? (
+                <p role="status" className="text-sm text-slate-600"><T>{"Antrean belum terverifikasi. Periksa pesan error dan muat ulang."}</T></p>
+              ) : waitingSessions.length === 0 ? (
                 <div className="rounded-2xl bg-slate-50 border border-dashed border-slate-200 py-10 text-center text-slate-500 text-sm">Belum ada kelas yang menunggu guru badal.</div>
               ) : waitingSessions.map((session) => (
                 <div key={session.key} className="rounded-2xl border border-slate-200 p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">

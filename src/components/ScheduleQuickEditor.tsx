@@ -9,6 +9,7 @@ import { ScheduleAdminRepository, type ScheduleAdminContext } from "../infrastru
 import { getCurrentUserContext } from "../infrastructure/auth/supabaseAuthRepository";
 import { dateMatchesScheduleDay, nextOccurrenceISO, type ScheduleMutationMode } from "../domain/scheduleMutation";
 import { parseScheduleClassMode, type ScheduleClassMode } from "../domain/schedule/classMode";
+import { matchingSharedMasterIds } from "../domain/schedule/quickEditSharedSession";
 import { timeForInput, validateDatedTimeOverride } from "../domain/schedule/datedTimeOverride";
 
 import { T } from '../i18n/LanguageProvider';
@@ -147,6 +148,14 @@ export const ScheduleQuickEditor: React.FC<ScheduleQuickEditorProps> = ({ items,
     date: incidentalDate, schedules: allSchedules, incidentals, logs, kalenderAkademik,
   }), [incidentalDate, allSchedules, incidentals, logs, kalenderAkademik]);
 
+  const sharedMasterIds = useMemo(() => mutationMode === "PERMANENT" && context
+    ? matchingSharedMasterIds(allSchedules, context.teachers, {
+        dayName: DAY_OPTIONS.find(option => option.value === day)?.name || "Senin", period,
+        classNames: targetClassNames, subject, roomId, startTime, endTime, teacherIds,
+        combined: combined && !alternating,
+      }) : new Set<string>(),
+    [mutationMode, context, allSchedules, day, period, targetClassNames, subject, roomId, startTime, endTime, teacherIds, combined, alternating]);
+
   const teacherCandidates = useMemo(() => {
     if (!context) return [];
     const dayName = DAY_OPTIONS.find((option) => option.value === day)?.name || "Senin";
@@ -154,14 +163,14 @@ export const ScheduleQuickEditor: React.FC<ScheduleQuickEditorProps> = ({ items,
       teachers: context.teachers,
       classNames: targetClassNames,
       schedules: mutationMode === "INCIDENTAL" ? datedAvailability : allSchedules,
-      editingScheduleIds: items.map((item) => item.id),
+      editingScheduleIds: [...items.map((item) => item.id), ...sharedMasterIds],
       dayName,
       period,
       targetClassMode: mutationMode === "PERMANENT"
         ? (alternating ? "ALTERNATING" : combined ? "COMBINED" : "NORMAL")
         : undefined,
     });
-  }, [context, targetClassNames, allSchedules, datedAvailability, items, day, period, alternating, combined, mutationMode]);
+  }, [context, targetClassNames, allSchedules, datedAvailability, items, day, period, alternating, combined, mutationMode, sharedMasterIds]);
 
   const teacherWarnings = useMemo(() => {
     const selected = new Set(teacherIds);
@@ -180,10 +189,10 @@ export const ScheduleQuickEditor: React.FC<ScheduleQuickEditorProps> = ({ items,
       if (dayNumber(schedule.hari) !== day || Number(schedule.jam_ke) !== period) return;
       if ((mutationMode === "PERMANENT" && alternating) || parseScheduleClassMode(schedule.kelasgabung) === "ALTERNATING") return;
       if (classNames.has(normalizeImportKey(schedule.kelas))) out.push(`Kelas ${schedule.kelas} sudah punya jadwal pada slot ini.`);
-      if (roomId && normalizeImportKey(schedule.ruangan) === normalizeImportKey(roomId)) out.push(`Ruangan ${roomId} sudah dipakai ${schedule.kelas} pada slot ini.`);
+      if (roomId && normalizeImportKey(schedule.ruangan) === normalizeImportKey(roomId) && !sharedMasterIds.has(schedule.id)) out.push(`Ruangan ${roomId} sudah dipakai ${schedule.kelas} pada slot ini.`);
     });
     return [...new Set(out)];
-  }, [context, items, allSchedules, datedAvailability, day, period, roomId, targetClassNames, alternating, mutationMode]);
+  }, [context, items, allSchedules, datedAvailability, day, period, roomId, targetClassNames, alternating, mutationMode, sharedMasterIds]);
 
   const classMode: ScheduleClassMode = alternating ? "ALTERNATING" : combined ? "COMBINED" : "NORMAL";
   const persistedSpecialNote = alternating && !specialNote.trim() ? `1 kali / ${rotationEveryWeeks} minggu` : specialNote;
@@ -334,6 +343,10 @@ Tetap simpan perubahan ini?`)) return;
 
             <Field label="Catatan Khusus"><textarea value={specialNote} onChange={(e) => setSpecialNote(e.target.value)} rows={2} className="input" /></Field>
 
+            {sharedMasterIds.size > 0 && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+              <strong><T>{"Ruangan bersama — kelas gabung"}</T></strong><p>{allSchedules.filter(row => sharedMasterIds.has(row.id)).map(row => row.kelas).join(" + ")}</p>
+              <T>{"Satu sesi dengan mapel, guru, ruangan dan waktu yang sama."}</T>
+            </div>}
             {teacherWarnings.length > 0 && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
               <div className="flex items-center gap-2 font-black text-amber-900"><AlertTriangle className="w-5 h-5 text-amber-700" /><span>{teacherWarnings.length} warning potensi bentrok guru</span></div>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs font-semibold text-amber-800">{teacherWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
@@ -343,6 +356,7 @@ Tetap simpan perubahan ini?`)) return;
             <div className={`rounded-2xl border p-4 ${hardConflicts.length ? (mutationMode === "INCIDENTAL" ? "border-amber-200 bg-amber-50" : "border-rose-200 bg-rose-50") : "border-emerald-200 bg-emerald-50"}`}>
               <div className="flex items-center gap-2 font-black">{hardConflicts.length ? <AlertTriangle className="w-5 h-5 text-rose-700" /> : <CheckCircle2 className="w-5 h-5 text-emerald-700" />}<span className={hardConflicts.length ? "text-rose-900" : "text-emerald-900"}>{hardConflicts.length ? `${hardConflicts.length} potensi bentrok kelas/ruangan ${mutationMode === "INCIDENTAL" ? "(warning, tetap bisa disimpan)" : "(blocking)"}` : "Pre-save validation aman"}</span></div>
               {hardConflicts.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5 text-xs font-semibold text-rose-800">{hardConflicts.map((conflict) => <li key={conflict}>{conflict}</li>)}</ul>}
+              {mutationMode === "PERMANENT" && combined && hardConflicts.length > 0 && <p className="mt-2 text-xs text-slate-700"><T>{"Untuk berbagi ruangan, pastikan semua kelas gabung memiliki mapel, tim guru, JP dan jam yang sama."}</T></p>}
             </div>
 
             <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600"><T>{"Batal"}</T></button><button onClick={() => void save()} disabled={busy || (mutationMode === "PERMANENT" && hardConflicts.length > 0)} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-black text-white disabled:bg-slate-300">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} {mutationMode === "INCIDENTAL" ? "Simpan Hanya Tanggal Ini" : "Simpan Jadwal Tetap"}</button></div>

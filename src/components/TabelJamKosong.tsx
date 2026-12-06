@@ -1,3 +1,4 @@
+import { ScheduleScrollHint } from "./ui/ScheduleDayFocus";
 import React, { useState, useMemo } from "react";
 import { SCHOOL_DAYS as HARI_LIST, TEACHING_JPS as JAM_LIST } from "../constants/schedule";
 import { Teacher, ScheduleItem, isSameDay, checkIsITBA, isITBACoreSubject } from "../types";
@@ -103,7 +104,7 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
   }, [teachers, teachingStatusMap]);
 
   return (
-    <div className="space-y-6">
+    <div className="neo-schedule-page space-y-5">
       {/* Header Back & Action Buttons */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
@@ -119,7 +120,7 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
       </div>
 
       {/* Main Container */}
-      <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
+      <div className="neo-schedule-surface bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
         
         {/* Title and Filters Header */}
         <div className="mb-6 flex flex-col xl:flex-row xl:items-center justify-between gap-4 pb-6 border-b border-gray-50">
@@ -135,11 +136,11 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full xl:w-auto">
             {/* Day Filter */}
-            <div className="flex bg-gray-100 p-1 rounded-xl gap-1 shrink-0">
+            <div className="neo-schedule-tabs flex flex-wrap bg-gray-100 p-1 rounded-xl gap-1 shrink-0">
               {HARI_LIST.map((day) => (
                 <button
                   key={day}
-                  id={`btn-day-filter-${day.toLowerCase()}`}
+                  id={`btn-day-filter-${day.toLowerCase()}`} aria-pressed={selectedDay===day}
                   onClick={() => setSelectedDay(day)}
                   className={`px-3 py-1.5 text-xs sm:text-sm font-bold rounded-lg transition-all ${
                     selectedDay === day
@@ -147,8 +148,7 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
                       : "text-gray-500 hover:text-gray-900"
                   }`}
                 >
-                  {day}
-                </button>
+                  <T>{day}</T>                </button>
               ))}
             </div>
 
@@ -237,7 +237,8 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
         </div>
 
         {/* THE TABLE - DESKTOP ONLY */}
-        <div className="hidden md:block overflow-x-auto rounded-xl border border-gray-100 shadow-sm">
+        <ScheduleScrollHint/>
+        <div tabIndex={0} role="region" aria-label="Tabel Jam Kosong" className="neo-schedule-grid hidden md:block overflow-x-auto rounded-xl border border-gray-100 shadow-sm">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100 text-xs font-bold text-gray-500 uppercase tracking-wider">

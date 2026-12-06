@@ -244,8 +244,8 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
   const sortedTeachers = [...teachers].filter((t) => t.nama).sort((a, b) => a.nama.localeCompare(b.nama, "id-ID", { sensitivity: "base" }));
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-start gap-3">
+    <div className="neo-operations neo-task-completion space-y-6">
+      <div className="neo-op-heading flex items-start gap-3">
         <button type="button" onClick={onBack} className="mt-1 p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600">
           <ArrowLeft className="w-5 h-5" />
         </button>
@@ -259,7 +259,7 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
       {error && <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">{error}</div>}
       {message && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800">{message}</div>}
 
-      <section className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="neo-op-surface rounded-3xl border border-slate-200 bg-white p-3 sm:p-5 shadow-sm">
         <label className="text-xs font-black uppercase tracking-wide text-slate-500"><T>{"Nama Guru"}</T></label>
         <div className="relative mt-2">
           <UserRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
@@ -279,7 +279,7 @@ export const LateTaskCompletion: React.FC<LateTaskCompletionProps> = ({
           <div className="text-sm text-emerald-700 mt-1">Semua badal aktif untuk guru ini sudah memiliki tugas/material.</div>
         </div>
       ) : (
-        <div className="grid lg:grid-cols-[0.9fr_1.1fr] gap-5 items-start">
+        <div className="neo-op-task-grid grid lg:grid-cols-[0.9fr_1.1fr] gap-5 items-start">
           <section className="rounded-3xl border border-amber-200 bg-amber-50/50 p-4 space-y-3">
             <div className="font-black text-amber-950 flex items-center gap-2"><Clock3 className="w-5 h-5" /> {visibleSessions.length} JP belum lengkap • {dailyGroups.length} tanggal</div>
             {dailyGroups.map((day) => (

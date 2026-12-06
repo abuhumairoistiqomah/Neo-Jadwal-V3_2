@@ -1,3 +1,4 @@
+import { ScheduleDayFocus, ScheduleScrollHint, type ScheduleFocus } from "./ui/ScheduleDayFocus";
 import React, { useMemo, useState } from "react";
 import type { JadwalInsidentalItem, KalenderAkademikItem, LogIzinItem } from "../domain/models";
 import { buildTeacherWeeklyView, teacherWeekDays, type TeacherWeekRow, type TeacherWeeklyMode } from "../domain/schedule/teacherWeeklyView";
@@ -44,7 +45,9 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [scheduleMode, setScheduleMode] = useState<TeacherWeeklyMode>("EFFECTIVE");
   const [weekOffset, setWeekOffset] = useState(0);
+  const [dayFocus,setDayFocus] = useState<ScheduleFocus>("all");
   const weekDays = useMemo(() => teacherWeekDays(schoolToday, weekOffset), [schoolToday, weekOffset]);
+  const focusDates = useMemo(() => Object.fromEntries(weekDays.map(day=>[day.name,day.dateStr])),[weekDays]);
   const weekRange = displaySchoolWeekRange(weekDays[0].dateStr, weekDays[4].dateStr, language);
   const [isDownloadingTeacherPng, setIsDownloadingTeacherPng] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -195,7 +198,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="neo-schedule-page space-y-5">
       {/* Navigation Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
@@ -213,7 +216,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
       </div>
 
       {/* Main Section */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+      <div className="neo-schedule-surface bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         {/* Search Bar / Switcher */}
         <div className="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-100">
           <div>
@@ -265,9 +268,9 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
 
         {selectedTeacher ? (
           <div className="space-y-6">
-            <div className="rounded-2xl border border-blue-100 bg-blue-50/40 p-4 space-y-3">
+            <div className="neo-schedule-toolbar rounded-2xl border border-blue-100 bg-blue-50/40 p-4 space-y-3">
               <div className="flex flex-wrap gap-2" role="group" aria-label="Mode jadwal guru">
-                <button type="button" onClick={() => setScheduleMode("MASTER")} aria-pressed={scheduleMode === "MASTER"} className={`rounded-xl px-4 py-2 text-sm font-bold ${scheduleMode === "MASTER" ? "bg-blue-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}>Jadwal Normal</button>
+                <button type="button" onClick={() => setScheduleMode("MASTER")} aria-pressed={scheduleMode === "MASTER"} className={`rounded-xl px-4 py-2 text-sm font-bold ${scheduleMode === "MASTER" ? "bg-blue-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}><T>{"Jadwal Normal"}</T></button>
                 <button type="button" onClick={() => setScheduleMode("EFFECTIVE")} aria-pressed={scheduleMode === "EFFECTIVE"} className={`rounded-xl px-4 py-2 text-sm font-bold ${scheduleMode === "EFFECTIVE" ? "bg-blue-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}><T>{"Jadwal Insidental"}</T></button>
               </div>
               {scheduleMode === "EFFECTIVE" && <div className="flex flex-wrap items-center gap-3">
@@ -279,7 +282,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
               </div>}
             </div>
             {/* Teacher Header and JP summary */}
-            <div id="teacher-timetable-summary" className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-5 bg-slate-50 rounded-2xl gap-4">
+            <div id="teacher-timetable-summary" className="neo-schedule-profile flex flex-col sm:flex-row justify-between items-start sm:items-center p-5 bg-slate-50 rounded-2xl gap-4">
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-lg font-bold text-slate-800">{selectedTeacher}</h3>
@@ -349,7 +352,9 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
             </div>
 
             {/* DESKTOP 2D GRID TABLE */}
-            <div id="teacher-timetable-grid" className="hidden md:block overflow-x-auto rounded-xl border border-slate-200">
+            <ScheduleScrollHint/>
+            <ScheduleDayFocus value={dayFocus} onChange={setDayFocus} dates={scheduleMode === "EFFECTIVE" ? focusDates : undefined} today={schoolToday}/>
+            <div id="teacher-timetable-grid" tabIndex={0} role="region" aria-label={t("Jadwal Pribadi")} className="neo-schedule-grid neo-freeze-first hidden md:block overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full border-collapse text-left table-fixed min-w-[950px]">
                 <colgroup>
                   <col className="w-28" />
@@ -375,8 +380,9 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                 <tbody className="divide-y divide-slate-200">
                   {HARI_LIST.map(hari => (
                     <tr key={hari} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="p-4 font-bold text-slate-700 bg-slate-50/50 text-center border-r border-slate-200">
+                      <td data-neo-freeze="true" data-neo-today={scheduleMode === "EFFECTIVE" && focusDates[hari] === schoolToday ? "true" : undefined} className="p-4 font-bold text-slate-700 bg-slate-50/50 text-center border-r border-slate-200">
                         {t(hari)}
+                        {scheduleMode === "EFFECTIVE" && <div className="neo-day-date">{focusDates[hari]}</div>}
                       </td>
                       {JAM_LIST.map(jam => {
                         const items = scheduleMap[hari][jam] || [];
@@ -577,8 +583,8 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
             </div>
 
             {/* MOBILE LAYOUT (LIST CARD PER HARI) */}
-            <div className="block md:hidden space-y-4">
-              {HARI_LIST.map(hari => {
+            <div className="neo-schedule-days block md:hidden space-y-4">
+              {HARI_LIST.filter(hari=>dayFocus==="all"||hari===dayFocus).map(hari => {
                 const daySlots = JAM_LIST.map(jam => ({
                   jam,
                   items: scheduleMap[hari][jam] || []
@@ -588,8 +594,8 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
 
                 return (
                   <div key={hari} className="border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-                    <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex justify-between items-center">
-                      <span className="font-bold text-slate-800">{t(hari)}</span>
+                    <div className="neo-day-header bg-slate-50 px-4 py-3 border-b border-slate-200 flex justify-between items-center" data-neo-today={scheduleMode === "EFFECTIVE" && focusDates[hari] === schoolToday ? "true" : undefined}>
+                      <div><span className="font-bold text-slate-800">{t(hari)}</span>{scheduleMode === "EFFECTIVE" && <div className="neo-day-date">{focusDates[hari]}</div>}</div>
                       <span className="text-xs text-blue-600 bg-blue-50 font-semibold px-2 py-0.5 rounded-full">
                         {daySlots.filter(s => s.items.length > 0).length} Sesi
                       </span>

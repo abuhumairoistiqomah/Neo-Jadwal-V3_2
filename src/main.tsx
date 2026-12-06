@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import App from "./App.tsx";
+import { previewMode } from "./domain/mobilePreview";
 import { LanguageProvider } from "./i18n/LanguageProvider";
 import "./index.css";
 
@@ -16,7 +16,12 @@ const leaveApprovalMode = params.get("supabase-leave-approval") === "1";
 const invalWriteCutoverMode = params.get("supabase-inval-write") === "1";
 const invalCutoverMode = params.get("supabase-inval") === "1";
 
-if (leaveApprovalMode) {
+if (previewMode(window.location.search, window.parent !== window) === "mobile") {
+  // Do not import App or its Supabase client in the outer preview chrome.
+  void import("./components/ui/MobilePreview").then(({ MobilePreview }) => {
+    root.render(<StrictMode><LanguageProvider><MobilePreview /></LanguageProvider></StrictMode>);
+  });
+} else if (leaveApprovalMode) {
   void import("./components/LeaveApprovalAdmin.tsx").then(({ default: LeaveApprovalAdmin }) => {
     root.render(
       <StrictMode>
@@ -93,9 +98,14 @@ if (leaveApprovalMode) {
     );
   });
 } else {
-  root.render(
-    <StrictMode>
-      <LanguageProvider><App /></LanguageProvider>
-    </StrictMode>,
-  );
+  root.render(<div className="neo-preview-bootstrap" role="status">NEO JADWAL · Memuat aplikasi…</div>);
+  void import("./App.tsx").then(({ default: App }) => {
+    root.render(
+      <StrictMode>
+        <LanguageProvider><App /></LanguageProvider>
+      </StrictMode>,
+    );
+  }).catch(() => {
+    root.render(<div className="neo-preview-bootstrap" role="alert">Aplikasi belum dapat dimuat. <button type="button" onClick={() => window.location.reload()}>Muat ulang</button></div>);
+  });
 }

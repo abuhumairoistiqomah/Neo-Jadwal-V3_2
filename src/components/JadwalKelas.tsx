@@ -1,3 +1,4 @@
+import { ScheduleDayFocus, ScheduleScrollHint, type ScheduleFocus } from "./ui/ScheduleDayFocus";
 import React, { useState, useMemo } from "react";
 import { isGrade1Or2 } from "../domain/class";
 import { Teacher, ScheduleItem, LogIzinItem, MasterRuanganItem, KalenderAkademikItem, JadwalInsidentalItem, getRoomDisplayName, normalizeDay, isSameDay } from "../types";
@@ -207,6 +208,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
   const [isDownloading, setIsDownloading] = useState(false);
   const [scheduleViewMode, setScheduleViewMode] = useState<"MASTER" | "THIS_WEEK">("THIS_WEEK");
   const [weekOffset, setWeekOffset] = useState(0);
+  const [dayFocus,setDayFocus] = useState<ScheduleFocus>("all");
 
   // Companion edit state
   const [editingItem, setEditingItem] = useState<ScheduleItem | null>(null);
@@ -596,21 +598,37 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
     if (!(element instanceof HTMLElement)) return;
 
     setIsDownloading(true);
+    const exportHost = document.createElement("div");
+    exportHost.style.cssText = "position:fixed;left:-100000px;top:0;width:1400px;pointer-events:none;z-index:-1";
     try {
+      const staging = element.cloneNode(true) as HTMLElement;
+      staging.removeAttribute("id");
+      staging.style.width = "1400px";
+      staging.style.maxWidth = "none";
+      staging.style.padding = "32px";
+      const grid = staging.querySelector<HTMLElement>('[data-export-expand-scroll="true"]');
+      if (!grid) throw new Error("Tabel jadwal kelas tidak ditemukan.");
+      grid.style.display = "block";
+      grid.style.overflow = "visible";
+      grid.style.width = "100%";
+      staging.querySelectorAll<HTMLElement>(".neo-schedule-days").forEach(node => node.remove());
+      exportHost.appendChild(staging);
+      document.body.appendChild(exportHost);
       await downloadElementAsPng(
-        element,
+        staging,
         `Jadwal_Kelas_${selectedClass.replace(/\s+/g, "_")}_${scheduleViewMode === "MASTER" ? "Normal" : `Insidental_${effectiveWeekReference}`}.png`,
       );
     } catch (error) {
       console.error("Gagal mendownload gambar:", error);
       alert(`Gagal mengunduh PNG jadwal. ${getErrorMessage(error, "Silakan coba lagi.")}`);
     } finally {
+      exportHost.remove();
       setIsDownloading(false);
     }
   };
 
   return (
-    <div className="space-y-6">
+    <div className="neo-schedule-page space-y-5">
       {/* Navigation Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
@@ -628,7 +646,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
       </div>
 
       {/* Main Section */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+      <div className="neo-schedule-surface bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         {/* Selector & Search Header */}
         <div className="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-100">
           <div>
@@ -721,7 +739,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
         {selectedClass ? (
           <div className="space-y-6">
             {/* Match Jadwal Lengkap Guru: modes + Jakarta school-week navigation. */}
-            <div className="space-y-3 rounded-2xl border border-blue-100 bg-slate-50 p-4 sm:p-5">
+            <div className="neo-schedule-toolbar space-y-3 rounded-2xl border border-blue-100 bg-slate-50 p-4 sm:p-5">
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Pilih mode jadwal kelas">
                 <button
                   type="button"
@@ -729,7 +747,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
                   aria-pressed={scheduleViewMode === "MASTER"}
                   className={`rounded-xl px-4 py-2 text-sm font-bold transition ${scheduleViewMode === "MASTER" ? "bg-blue-600 text-white" : "bg-white text-slate-600 border border-slate-200 hover:bg-blue-50"}`}
                 >
-                  Jadwal Normal
+                  <T>{"Jadwal Normal"}</T>
                 </button>
                 <button
                   type="button"
@@ -772,10 +790,12 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
               </button>
             </div>
 
+            <ScheduleScrollHint/>
+            <ScheduleDayFocus value={dayFocus} onChange={setDayFocus} dates={scheduleViewMode === "THIS_WEEK" ? weekDateByDay : undefined} today={schoolToday}/>
             {/* CAPTURE PORTION (TIMETABLE WRAPPER) */}
             <div 
               id="timetable-capture-area" 
-              className="p-8 border border-slate-100 rounded-2xl bg-white space-y-6 shadow-xs"
+              className="neo-class-capture p-8 border border-slate-100 rounded-2xl bg-white space-y-6 shadow-xs"
             >
               {/* Prestigious Professional School Header (Requirement 6) */}
               <div className="text-center pb-6 border-b-2 border-slate-200">
@@ -791,7 +811,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
               </div>
 
               {/* Class Info Cards */}
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-5 bg-slate-50 rounded-2xl gap-4">
+              <div className="neo-schedule-profile flex flex-col sm:flex-row justify-between items-start sm:items-center p-5 bg-slate-50 rounded-2xl gap-4">
                 <div>
                   <div className="flex items-center gap-2">
                     <h3 className="text-lg font-bold text-slate-800">{selectedClass}</h3>
@@ -834,7 +854,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
               </div>
 
               {/* DESKTOP 2D GRID TABLE WITH DYNAMIC CHRONOLOGICAL COLUMNS */}
-              <div data-export-expand-scroll="true" className="hidden md:block overflow-x-auto rounded-xl border border-slate-200">
+              <div data-export-expand-scroll="true" tabIndex={0} role="region" aria-label={t("Jadwal Kelas")} className="neo-schedule-grid neo-freeze-first hidden md:block overflow-x-auto rounded-xl border border-slate-200">
                 <table className="w-full border-collapse text-left table-fixed min-w-[1050px]">
                   <colgroup>
                     <col className="w-28" />
@@ -873,7 +893,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
                     {/* 1. Monday to Thursday Rows */}
                     {["Senin", "Selasa", "Rabu", "Kamis"].map(hari => (
                       <tr key={hari} className="hover:bg-slate-50/50 transition-colors">
-                        <td className="p-4 font-black text-slate-700 bg-slate-100/50 text-center border-r border-slate-200">
+                        <td data-neo-today={scheduleViewMode === "THIS_WEEK" && weekDateByDay[hari] === schoolToday ? "true" : undefined} className="p-4 font-black text-slate-700 bg-slate-100/50 text-center border-r border-slate-200">
                           <div>{t(hari)}</div>
                           {scheduleViewMode === "THIS_WEEK" && weekDateByDay[hari] && <div className="mt-0.5 text-[9px] font-bold text-slate-400">{weekDateByDay[hari].split("-").reverse().join("/")}</div>}
                         </td>
@@ -979,7 +999,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
 
                     {/* 4. Friday Row */}
                     <tr className="hover:bg-slate-50/50 transition-colors bg-blue-50/5">
-                      <td className="p-4 font-black text-slate-700 bg-slate-100/50 text-center border-r border-slate-200">
+                      <td data-neo-today={scheduleViewMode === "THIS_WEEK" && weekDateByDay.Jumat === schoolToday ? "true" : undefined} className="p-4 font-black text-slate-700 bg-slate-100/50 text-center border-r border-slate-200">
                         <div><T>{"Jumat"}</T></div>
                         {scheduleViewMode === "THIS_WEEK" && weekDateByDay.Jumat && <div className="mt-0.5 text-[9px] font-bold text-slate-400">{weekDateByDay.Jumat.split("-").reverse().join("/")}</div>}
                       </td>
@@ -1079,11 +1099,11 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
               </div>
 
               {/* MOBILE LAYOUT WITH CHRONOLOGICAL CARDS */}
-              <div className="block md:hidden space-y-4">
-                {HARI_LIST.map(hari => {
+              <div className="neo-schedule-days block md:hidden space-y-4" data-export-ignore="true">
+                {HARI_LIST.filter(hari=>dayFocus==="all"||hari===dayFocus).map(hari => {
                   return (
                     <div key={hari} className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs bg-white">
-                      <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex justify-between items-center">
+                      <div className="neo-day-header bg-slate-50 px-4 py-3 border-b border-slate-200 flex justify-between items-center" data-neo-today={scheduleViewMode === "THIS_WEEK" && weekDateByDay[hari] === schoolToday ? "true" : undefined}>
                         <div>
                           <span className="font-bold text-slate-800">{t(hari)}</span>
                           {scheduleViewMode === "THIS_WEEK" && weekDateByDay[hari] && <div className="text-[9px] font-bold text-slate-400">{weekDateByDay[hari].split("-").reverse().join("/")}</div>}

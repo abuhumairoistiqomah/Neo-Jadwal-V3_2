@@ -1,3 +1,5 @@
+import { ScheduleDayFocus, ScheduleScrollHint, type ScheduleFocus } from "./ui/ScheduleDayFocus";
+import { getSchoolTodayISO } from "../domain/date";
 import { datedInstructionOverridesCalendar } from "../domain/schedule/calendarPriority";
 import React, { useState, useMemo, useEffect } from "react";
 import { buildRoomWeekDays } from "../domain/roomWeek";
@@ -82,6 +84,7 @@ export function JadwalRuangan({
 
   // --- WEEK SELECTION OFFSET ---
   const [weekOffset, setWeekOffset] = useState<number>(0);
+  const [dayFocus,setDayFocus] = useState<ScheduleFocus>("all");
 
   // --- CELL DETAIL MODAL STATE ---
   const [cellDetailModal, setCellDetailModal] = useState<{
@@ -169,6 +172,8 @@ export function JadwalRuangan({
 
   // --- CALCULATE WEEK DAYS (Senin–Jumat) ---
   const weekDays = useMemo(() => buildRoomWeekDays(new Date(), weekOffset), [weekOffset]);
+  const focusToday = getSchoolTodayISO();
+  const focusDates = useMemo(() => Object.fromEntries(weekDays.map(day=>[day.name,day.dateStr])),[weekDays]);
 
   const weekRangeText = useMemo(() => {
     if (weekDays.length < 5) return "";
@@ -416,10 +421,10 @@ export function JadwalRuangan({
     }));
 
   return (
-    <div className="space-y-6">
+    <div className="neo-schedule-page space-y-5">
       
       {/* TOP TITLE HEADER */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs">
+      <div className="neo-schedule-surface neo-room-header flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-xs">
         <div className="flex items-center gap-3">
           <button
             onClick={onBack}
@@ -442,7 +447,7 @@ export function JadwalRuangan({
         </div>
 
         {/* Room Selection Dropdown */}
-        <div className="flex flex-col gap-1 min-w-[240px] sm:max-w-xs">
+        <div className="flex flex-col gap-1 w-full sm:w-auto sm:min-w-[240px] sm:max-w-xs">
           <label htmlFor="room-selector" className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
             <MapPin className="w-3.5 h-3.5 text-blue-600" />
             <T>{"Pilih Ruangan:"}</T>
@@ -608,9 +613,11 @@ export function JadwalRuangan({
       {eventLoadError && <div role="alert" className="rounded-xl bg-rose-50 border border-rose-300 p-3 text-xs font-bold text-rose-800">Reservasi event belum dapat dibaca: {eventLoadError}. Sel kalender TIDAK boleh dianggap tersedia sampai data event berhasil dimuat.</div>}
       {eventsLoaded && !eventLoadError && <div className="flex justify-end"><button type="button" onClick={()=>void loadRoomEvents()} className="text-xs font-bold text-indigo-700 underline">Refresh Reservasi Event</button></div>}
 
+      <ScheduleScrollHint/>
+      <ScheduleDayFocus value={dayFocus} onChange={setDayFocus} dates={focusDates} today={focusToday}/>
       {/* MAIN WEEKLY GRID SCHEDULE TABLE (DESKTOP) */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden hidden md:block">
-        <div className="overflow-x-auto">
+        <div tabIndex={0} role="region" aria-label={t("Jadwal Ruangan")} className="neo-schedule-grid neo-freeze-first overflow-x-auto">
           <table className="w-full text-left border-collapse table-fixed min-w-[980px]">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-700 text-xs uppercase font-extrabold tracking-wider">
@@ -618,7 +625,7 @@ export function JadwalRuangan({
                   <T>{"Jam Ke (JP)"}</T>
                 </th>
                 {weekDays.map(d => (
-                  <th key={d.dateStr} className="p-3 border-r border-slate-200 last:border-r-0 w-[170px] min-w-[170px] max-w-[170px]">
+                  <th key={d.dateStr} data-neo-today={d.dateStr===focusToday?"true":undefined} className="p-3 border-r border-slate-200 last:border-r-0 w-[170px] min-w-[170px] max-w-[170px]">
                     <div className="flex flex-col text-center">
                       <span className="text-sm font-extrabold text-slate-900">{t(d.name)}</span>
                       <span className="text-[11px] font-medium text-slate-500 lowercase">
@@ -775,12 +782,12 @@ export function JadwalRuangan({
       </div>
 
       {/* MOBILE STACKED VIEW PER DAY */}
-      <div className="space-y-4 md:hidden">
-        {weekDays.map(dayInfo => {
+      <div className="neo-schedule-days space-y-4 md:hidden">
+        {weekDays.filter(day=>dayFocus==="all"||day.name===dayFocus).map(dayInfo => {
           return (
             <div key={dayInfo.dateStr} className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-              <div className="bg-slate-100 px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                <span className="font-extrabold text-sm text-slate-900">{dayInfo.name}</span>
+              <div data-neo-today={dayInfo.dateStr===focusToday?"true":undefined} className="neo-day-header bg-slate-100 px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                <span className="font-extrabold text-sm text-slate-900">{t(dayInfo.name)}</span>
                 <span className="text-xs text-slate-500 font-medium">{dayInfo.displayDate}</span>
               </div>
 
