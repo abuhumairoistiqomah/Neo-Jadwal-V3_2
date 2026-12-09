@@ -143,7 +143,7 @@ test('HF10: Persentase JP Mengajar (Non Tugas Sekolah) ignores only SCHOOL_DUTY 
   assert.match(csv.split('\n')[0], /"Persentase JP Mengajar \(Non Tugas Sekolah\)"/);
   const component = read('components/ManagementAnalytics.tsx');
   assert.match(component, /sortableHeading\('Persentase JP Mengajar \(Non Tugas Sekolah\)','nonSchoolDutyTeachingSharePct'/);
-  assert.match(component, /colSpan=\{11\}/);
+  assert.match(component, /colSpan=\{12\}/);
 });
 
 test('HF10: sidebar labels wrap instead of truncating', () => {

@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {isEditableExamLogDay,isExamScheduleChanges} from '../domain/examOperations';
+import {buildExamBadalBroadcast} from '../domain/examBroadcast';
+const row={id:'1:slot',changed_at:'2026-12-09T03:00:00Z',action:'SLOT_SAVE' as const,session:'S1',room:'ROOM 4',supervisor_no:1 as const,original:'Guru A',replacement:'Guru B'};
+const day={event_id:'event',date:'2026-12-09',updated_at:'2026-12-09T03:00:00Z',leaves:[],badal:[],schedule_changes:[row]};
+test('log validates audit projection and supports older RPC response',()=>{assert.ok(isEditableExamLogDay(day,'event',day.date));assert.ok(isEditableExamLogDay({...day,schedule_changes:undefined},'event',day.date));assert.ok(!isEditableExamLogDay({...day,schedule_changes:[{...row,supervisor_no:3}]},'event',day.date));});
+test('swap and additions/removals have valid independent entries',()=>{assert.ok(isExamScheduleChanges([{...row,id:'2:source',action:'SLOT_SWAP',supervisor_no:2},{...row,id:'2:target',action:'SLOT_SWAP'},{...row,id:'3:slot',original:null},{...row,id:'4:slot',action:'SLOT_DELETE',replacement:null}]));assert.ok(!isExamScheduleChanges([{...row,original:null,replacement:null}]));});
+test('legacy audit without current-assignment verification is not a BC entry',()=>{assert.equal(buildExamBadalBroadcast(day.date,day),'');});
+test('log UI renders separate read-only schedule cards with localized label',()=>{const ui=readFileSync('src/components/ExamLogWorkspace.tsx','utf8');assert.match(ui,/scheduleChanges.map\(c=>/);assert.match(ui,/<T>Perubahan jadwal<\/T>/);assert.match(ui,/badal.length\+scheduleChanges.length/);assert.match(ui,/timeZone:'Asia\/Jakarta'/);});
+test('quick add reset key belongs to fragment, not component props',()=>{const ui=readFileSync('src/components/ExamScheduleWorkspace.tsx','utf8');assert.doesNotMatch(ui,/<ExamQuickAddSupervisor key=/);assert.match(ui,/<React.Fragment key=\{`\$\{quickKey\}:\$\{quickAdd.code\|\|''\}`\}><ExamQuickAddSupervisor/);});
+test('RPC projects both swap snapshots and real teacher changes only, scoped to event/date and protected',()=>{const sql=readFileSync('supabase/migrations/202612090002_v4_1_exrc31_schedule_change_log.sql','utf8');assert.match(sql,/current_user_is_staff/);assert.match(sql,/current_user_has_role\('EXAM_COMMITTEE'\)/);assert.match(sql,/a.event_id=p_event_id/);assert.match(sql,/\(v.new_slot->>'exam_date'\)::date=p_date/);assert.match(sql,/v.part in \('source','target'\)/);assert.match(sql,/q.original_id is distinct from q.replacement_id/);assert.match(sql,/old_slot->>'deleted_at'/);assert.match(sql,/new_slot->>'deleted_at'/);assert.doesNotMatch(sql,/insert into public.ejadwal_exam_badal/i);});

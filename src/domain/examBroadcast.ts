@@ -13,10 +13,14 @@ export function examBroadcastDate(date:string):string {
 const clean=(s:string)=>s.replace(/[\r\n]+/g,' ').trim();
 const subjectNames=(rows:{subject:string}[])=>[...new Set(rows.map(r=>clean(r.subject)).filter(Boolean))].join(' / ');
 const sessionOrder=(a:string,b:string)=>a.localeCompare(b,'en',{numeric:true});
-/** Only effective, non-archived replacements. No private leave details by default. */
+export function examBroadcastScheduleChanges(day:ExamLogDay){
+ return (day.schedule_changes||[]).filter(c=>c.broadcast&&c.replacement?.trim()&&!day.badal.some(b=>!b.deleted&&b.session===c.session&&b.room===c.room&&(b.supervisor_no||1)===c.supervisor_no)).slice().sort((a,b)=>sessionOrder(a.session,b.session)||compareExamRoomCodes(a.room,b.room)||a.supervisor_no-b.supervisor_no);
+}
+/** Only effective replacements and verified schedule changes. No private leave details by default. */
 export function buildExamBadalBroadcast(date:string,day:ExamLogDay,includeReasons=false):string {
  const badal=day.badal.filter(b=>!b.deleted&&!b.waiting&&b.substitute.trim()).slice().sort((a,b)=>sessionOrder(a.session,b.session)||compareExamRoomCodes(a.room,b.room)||(a.supervisor_no||1)-(b.supervisor_no||1));
- if(!badal.length)return '';
+ const changes=examBroadcastScheduleChanges(day);
+ if(!badal.length&&!changes.length)return '';
  const groups=new Map<string,string[]>();
  for(const b of badal){
   const active=day.leaves.filter(l=>!l.deleted&&l.status==='APPROVED'&&l.name===b.original&&l.sessions.includes(b.session));
@@ -28,7 +32,17 @@ export function buildExamBadalBroadcast(date:string,day:ExamLogDay,includeReason
   items.push(`${items.length+1}. *${[examGroupIcon(examSessionGroup(b.timing_code||b.session)),examSessionLabel(b.timing_code||b.session)].filter(Boolean).join(' ')}*${b.start_time&&b.end_time?` (${b.start_time.slice(0,5).replace(':','.')}-${b.end_time.slice(0,5).replace(':','.')})`:''} (${clean(b.room)} · Pengawas ${b.supervisor_no||1}${classes?' · '+classes:''}${subjectNames(subjects)?' - '+subjectNames(subjects):''}) ${b.original?'digantikan oleh':'ditugaskan kepada'} *${clean(b.substitute)}*`);
   groups.set(heading,items);
  }
- return [`*Hal: Guru Pengganti (Ujian)*`,`Bismillah. Berikut nama - nama guru pengganti dan penugasan baru hari *${examBroadcastDate(date)}*.\nInfo lebih lanjut, buka di situs jadwal digital: ${getPublicScheduleUrl()}`, ...[...groups].map(([heading,items])=>[heading,...items].join('\n'))].join('\n\n');
+ const scheduleGroups=new Map<string,string[]>();
+ for(const c of changes){
+  const info=c.broadcast!;
+  const heading=info.original?`*${clean(info.original)}* - Perubahan jadwal`:'*Penugasan baru - Perubahan jadwal*';
+  const items=scheduleGroups.get(heading)||[];
+  const classes=[...new Set(info.subjects.map(s=>clean(s.class_name)).filter(Boolean))].join(' + ');
+  const label=[examGroupIcon(examSessionGroup(info.timing_code)),examSessionLabel(info.timing_code)].filter(Boolean).join(' ');
+  items.push(`${items.length+1}. *${label}* (${info.start_time.slice(0,5).replace(':','.')}-${info.end_time.slice(0,5).replace(':','.')}) (${clean(c.room)} · Pengawas ${c.supervisor_no}${classes?' · '+classes:''}${subjectNames(info.subjects)?' - '+subjectNames(info.subjects):''}) ${info.original?'digantikan oleh':'ditugaskan kepada'} *${clean(c.replacement!)}*`);
+  scheduleGroups.set(heading,items);
+ }
+ return [`*Hal: Guru Pengganti (Ujian)*`,`Bismillah. Berikut nama - nama guru pengganti dan penugasan baru${changes.length?', termasuk perubahan jadwal ujian,':''} hari *${examBroadcastDate(date)}*.\nInfo lebih lanjut, buka di situs jadwal digital: ${getPublicScheduleUrl()}`, ...[...groups].map(([heading,items])=>[heading,...items].join('\n')),...(scheduleGroups.size?['*PERUBAHAN JADWAL UJIAN*',...[...scheduleGroups].map(([heading,items])=>[heading,...items].join('\n'))]:[])].join('\n\n');
 }
 export interface ExamBroadcastSession {code:string;start:string;end:string;homeroom:string|null;rooms:{room:string;subjects:string;names:string[]}[];controllers:{area:string;name:string}[]}
 /** Registered but unused rooms stay blank; unfilled active positions explicitly show Waiting. */

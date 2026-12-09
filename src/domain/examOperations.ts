@@ -9,7 +9,13 @@ export function examWhatsAppUrl(phone:unknown,message:string):string|null {
 }
 export interface ExamLogLeave {id:string;name:string;phone:string|null;sessions:string[];status:string;reason:string;deleted:boolean;record?:ExamLeaveRecord}
 export interface ExamLogBadal {timing_code?:string;start_time?:string;end_time?:string;supervisor_no?:1|2;session:string;room:string;original:string|null;substitute:string;phone:string|null;original_phone:string|null;note:string;deleted:boolean;waiting:boolean;gender?:string;subjects?:{class_name:string;subject:string}[]}
-export interface ExamLogDay {leaves:ExamLogLeave[];badal:ExamLogBadal[]}
+export interface ExamScheduleChangeBroadcast {original:string|null;timing_code:string;start_time:string;end_time:string;subjects:{class_name:string;subject:string}[]}
+export type ExamScheduleBroadcastStatus = 'READY'|'SUPERSEDED'|'REMOVED'|'INACTIVE_SLOT'|'MASTER_MISMATCH'|'ACTIVE_BADAL'|'APPROVED_LEAVE'|'EFFECTIVE_MISMATCH';
+export interface ExamScheduleChange {broadcast_status?:ExamScheduleBroadcastStatus;broadcast?:ExamScheduleChangeBroadcast;id:string;changed_at:string;action:'SLOT_SAVE'|'SLOT_SWAP'|'SLOT_DELETE';session:string;room:string;supervisor_no:1|2;original:string|null;replacement:string|null}
+export function isExamScheduleChanges(v:unknown):v is ExamScheduleChange[] {
+ return Array.isArray(v)&&v.every(c=>c&&typeof c.id==='string'&&typeof c.changed_at==='string'&&Number.isFinite(Date.parse(c.changed_at))&&['SLOT_SAVE','SLOT_SWAP','SLOT_DELETE'].includes(c.action)&&typeof c.session==='string'&&typeof c.room==='string'&&(c.supervisor_no===1||c.supervisor_no===2)&&(c.original===null||typeof c.original==='string')&&(c.replacement===null||typeof c.replacement==='string')&&(c.original!==null||c.replacement!==null)&&(c.broadcast_status===undefined||['READY','SUPERSEDED','REMOVED','INACTIVE_SLOT','MASTER_MISMATCH','ACTIVE_BADAL','APPROVED_LEAVE','EFFECTIVE_MISMATCH'].includes(c.broadcast_status))&&(c.broadcast_status===undefined||(c.broadcast_status==='READY')===(c.broadcast!==undefined))&&(c.broadcast===undefined||(c.replacement!==null&&c.broadcast&& (c.broadcast.original===null||typeof c.broadcast.original==='string')&&typeof c.broadcast.timing_code==='string'&&typeof c.broadcast.start_time==='string'&&typeof c.broadcast.end_time==='string'&&Array.isArray(c.broadcast.subjects)&&c.broadcast.subjects.every((s:unknown)=>s&&typeof s==='object'&&'class_name' in s&&typeof s.class_name==='string'&&'subject' in s&&typeof s.subject==='string'))));
+}
+export interface ExamLogDay {schedule_change_projection?:string;leaves:ExamLogLeave[];badal:ExamLogBadal[];schedule_changes?:ExamScheduleChange[]}
 export function isExamLogDay(value:unknown):value is ExamLogDay {
  if(!value||typeof value!=='object')return false;
  const d=value as ExamLogDay;const str=(v:unknown)=>typeof v==='string';const nullable=(v:unknown)=>v===null||str(v);
@@ -19,7 +25,7 @@ export function isExamLogDay(value:unknown):value is ExamLogDay {
 export interface EditableExamLogDay extends ExamLogDay {event_id:string;date:string;updated_at:string;leaves:(ExamLogLeave&{record:ExamLeaveRecord})[];badal:(ExamLogBadal&{gender:string;subjects:{class_name:string;subject:string}[]})[]}
 export function isEditableExamLogDay(v:unknown,eventId:string,date:string):v is EditableExamLogDay {
  if(!isExamLogDay(v))return false;const d=v as EditableExamLogDay;
- return d.event_id===eventId&&d.date===date&&typeof d.updated_at==='string'&&Number.isFinite(Date.parse(d.updated_at))&&d.leaves.every(l=>isExamLeaveRecords([l.record])&&l.record.id===l.id&&l.record.exam_date===date&&Boolean(l.record.teacher_id&&l.record.updated_at)&&l.record.status===l.status)&&d.badal.every(b=>typeof b.gender==='string'&&Array.isArray(b.subjects)&&b.subjects.every(s=>s&&typeof s.class_name==='string'&&typeof s.subject==='string'));
+ return (d.schedule_changes===undefined||isExamScheduleChanges(d.schedule_changes))&&d.event_id===eventId&&d.date===date&&typeof d.updated_at==='string'&&Number.isFinite(Date.parse(d.updated_at))&&d.leaves.every(l=>isExamLeaveRecords([l.record])&&l.record.id===l.id&&l.record.exam_date===date&&Boolean(l.record.teacher_id&&l.record.updated_at)&&l.record.status===l.status)&&d.badal.every(b=>typeof b.gender==='string'&&Array.isArray(b.subjects)&&b.subjects.every(s=>s&&typeof s.class_name==='string'&&typeof s.subject==='string'));
 }
 export function examSessionLabel(code:string):string{return examSessionDisplay(code);}
 export function buildExamManagementLeaveMessage(args:{reason:string;date:string;selected:string[];available:string[]}):string {

@@ -1,0 +1,8 @@
+# NEO JADWAL V4.1 — EX-RC.3.3.2
+Baseline EX-RC.3.3.1. Exam leave approval date visibility.
+
+- Persetujuan Izin (Ujian) defaults to requests with exam_date >= current Jakarta date, inclusive, regardless of status. Existing created_at ordering preserved. The new staff-only read RPC filters before the existing 50-row pagination, so historical records cannot crowd out future requests.
+- Optional checkbox Tampilkan izin sebelumnya shows all non-archived requests within the selected period. Historical pending requests remain actionable subject to existing permissions and period status. No auto-rejection, archive, deletion or changes to public leave deduplication. Reset page when event, cutoff date or history filter changes. Existing app date clock refreshes across midnight; no new polling.
+- Existing v1 RPC retained for backward compatibility. New v2 RPC has equivalent access guard and duty projection. No table changes. No changes to Mode Normal, analytics, Badal, audit or broadcast.
+- Validation: 317/317 offline V4 tests (4 new), 6/6 CSV regression, 398/398 TS/TSX syntax transpile. Full React typecheck/build and live SQL/browser UAT not run (dependencies/PostgreSQL unavailable). SQL verifier is read-only; it checks definition/permissions, not live data correctness.
+- Deploy: install SQL 01 and check SQL 02 (all true), then extract full source and run npm ci, npm run lint, npm run test:exam, npm run build. Verify today's and future requests appear, past requests hidden, toggle shows old pending and decided records, pagination remains correct, refresh and midnight cutoff. Existing EX-RC.3.3.1 broadcast migration remains prerequisite for its functionality.

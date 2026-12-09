@@ -231,7 +231,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
       className="min-w-[145px] px-3 py-3 text-center">
       <button type="button" title={title} onClick={() => chooseSort(field)}
         className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-center hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-600">
-        <span>{label}</span>
+        <span><T>{label}</T></span>
         {teacherSort !== field ? <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
           : sortDirection === 'asc' ? <ArrowUp className="h-3.5 w-3.5 shrink-0" />
           : <ArrowDown className="h-3.5 w-3.5 shrink-0" />}
@@ -274,7 +274,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
             <ArrowLeft className="h-4 w-4" /> <T>{"Kembali ke Dashboard"}</T>
           </button>
           <h1 className="flex flex-wrap items-center gap-2 text-2xl font-black tracking-tight text-slate-900">
-            <BarChart3 className="h-7 w-7 text-indigo-600" /> <T>{"Management Analytics"}</T><InfoHint><strong>Definisi angka:</strong> JP Mengajar Efektif berasal dari RPC V3.18; JP Tidak Mengajar berasal dari RPC kategori V3.20 RC1.2 untuk izin approved, OFFICIAL_DUTY, dan histori legacy/manual. Pemilihan Jenis Izin mengubah kolom JP/Hari Tidak Mengajar, persentase, urutan, dan ekspor CSV; tidak mengubah JP Mengajar Efektif. Setiap guru/tanggal/JP deduplikasi terlebih dahulu; ALL menghitung hari unik lintas kategori. Persentase JP Tidak Mengajar = JP ketidakhadiran terpilih ÷ (JP Mengajar Efektif + JP ketidakhadiran terpilih), bukan absensi fisik. Kolom Persentase JP Mengajar (Non Tugas Sekolah) memakai (JP Mengajar Efektif ÷ [JP Mengajar Efektif + JP Urusan Pribadi + JP Belum Dikategorikan]) × 100%, terlepas dari filter Jenis Izin. Bila hanya ada JP Tugas Sekolah tanpa JP mengajar/izin lain, hasil administratif 100%; bila tidak ada aktivitas sama sekali, hasil —. Entri guru dummy tidak ditampilkan dalam tabel maupun rekap kategori. Delapan KPI ringkasan lama di atas tetap menggunakan sumber V3.14 dan tidak otomatis berubah ketika memilih Jenis Izin; indikator tersebut adalah metrik berbeda.</InfoHint>
+            <BarChart3 className="h-7 w-7 text-indigo-600" /> <T>{"Management Analytics"}</T><InfoHint><strong>Definisi angka:</strong> JP Mengajar Efektif berasal dari RPC V3.18; JP Tidak Mengajar berasal dari RPC kategori V3.20 RC1.2 untuk izin approved, OFFICIAL_DUTY, dan histori legacy/manual. Pemilihan Jenis Izin mengubah kolom JP/Hari Tidak Mengajar, persentase, urutan, dan ekspor CSV; tidak mengubah JP Mengajar Efektif. Setiap guru/tanggal/JP deduplikasi terlebih dahulu; ALL menghitung hari unik lintas kategori. Izin ujian disetujui menambah hari unik saja, bukan JP. Total Hari Terdampak (Non Tugas Sekolah) menghitung tanggal unik Urusan Pribadi dan Belum Dikategorikan tanpa dipengaruhi filter. Persentase JP Tidak Mengajar = JP ketidakhadiran terpilih ÷ (JP Mengajar Efektif + JP ketidakhadiran terpilih), bukan absensi fisik. Kolom Persentase JP Mengajar (Non Tugas Sekolah) memakai (JP Mengajar Efektif ÷ [JP Mengajar Efektif + JP Urusan Pribadi + JP Belum Dikategorikan]) × 100%, terlepas dari filter Jenis Izin. Bila hanya ada JP Tugas Sekolah tanpa JP mengajar/izin lain, hasil administratif 100%; bila tidak ada aktivitas sama sekali, hasil —. Entri guru dummy tidak ditampilkan dalam tabel maupun rekap kategori. Delapan KPI ringkasan lama di atas tetap menggunakan sumber V3.14 dan tidak otomatis berubah ketika memilih Jenis Izin; indikator tersebut adalah metrik berbeda.</InfoHint>
           </h1>
           <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-500">
             {activeAnalyticsTab === 'days'
@@ -438,7 +438,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                   const label = ({ SUBMITTED: "Menunggu", APPROVED: "Disetujui", DECLINED: "Ditolak", CANCELLED: "Dibatalkan" } as Record<string, string>)[row.status] || row.status;
                   return (
                     <div key={row.status}>
-                      <div className="mb-1 flex justify-between text-xs font-bold text-slate-600"><span>{label}</span><span>{row.count}</span></div>
+                      <div className="mb-1 flex justify-between text-xs font-bold text-slate-600"><span><T>{label}</T></span><span>{row.count}</span></div>
                       <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-slate-700" style={{ width: `${(row.count / total) * 100}%` }} /></div>
                     </div>
                   );
@@ -500,7 +500,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                   className="relative max-h-[min(58vh,520px)] overflow-auto overscroll-contain"
                   onScroll={onBodyTableScroll} onPointerDown={onTablePointerDown} onPointerMove={onTablePointerMove}
                   onPointerUp={finishTableDrag} onPointerCancel={finishTableDrag} onLostPointerCapture={finishTableDrag}>
-                <table ref={teacherTableRef} className="min-w-[1700px] w-full text-left text-xs">
+                <table ref={teacherTableRef} className="min-w-[1845px] w-full text-left text-xs">
                   <thead className="sticky top-0 z-30 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 shadow-sm">
                     <tr>
                       <th scope="col" aria-sort={teacherSort === 'name' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} className="sticky left-0 z-40 min-w-[205px] bg-slate-50 px-3 py-3 text-left shadow-[3px_0_7px_-5px_rgba(15,23,42,0.35)]">
@@ -511,9 +511,10 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                       {sortableHeading('Total JP Mengajar Efektif','effectiveTeachingJp','JP1–6 dari jadwal efektif, termasuk badal mengajar; satu guru/tanggal/JP dihitung sekali.')}
                       {sortableHeading(absenceFilter === 'ALL' ? 'Total JP Tidak Mengajar' : `JP ${absenceCategoryLabel(absenceFilter)}`, 'totalLeaveJp', 'JP1–6 ketidaktersediaan mengajar berdasarkan kategori terpilih; izin approved, histori, dan tugas sekolah resmi. Tidak termasuk FREE/JP0.')}
                       {sortableHeading('Total Hari Mengajar Efektif','effectiveTeachingDays','Jumlah tanggal unik dengan minimal satu JP mengajar efektif.')}
-                      {sortableHeading('Total Hari Terdampak','totalLeaveDays','Tanggal unik yang terdampak ketidaktersediaan dalam kategori terpilih; termasuk FREE/JP0.')}
+                      {sortableHeading('Total Hari Terdampak','totalLeaveDays','Tanggal unik yang terdampak ketidaktersediaan dalam kategori terpilih; termasuk FREE/JP0 dan izin ujian disetujui. Izin ujian tidak menambah JP.')}
                       {sortableHeading('Persentase JP Mengajar','teachingSharePct','JP mengajar efektif ÷ (JP mengajar efektif + JP izin) × 100%.')}
                       {sortableHeading('Persentase JP Mengajar (Non Tugas Sekolah)','nonSchoolDutyTeachingSharePct','Mengabaikan JP Tugas Sekolah pada denominator. JP mengajar efektif ÷ (JP mengajar efektif + JP izin pribadi + JP belum dikategorikan) × 100%. Hanya tugas sekolah tanpa JP lain = 100% menurut kebijakan, bukan kehadiran fisik. Tidak dipengaruhi pilihan Jenis Izin.')}
+                      {sortableHeading('Total Hari Terdampak (Non Tugas Sekolah)','nonSchoolDutyLeaveDays','Tanggal unik izin Urusan Pribadi atau Belum Dikategorikan, termasuk izin ujian disetujui. Tugas Sekolah dikecualikan, kecuali tanggal yang sama juga memiliki izin non-tugas. Tidak dipengaruhi filter Jenis Izin.')}
                       {sortableHeading('Persentase JP Tidak Mengajar','leaveSharePct','JP terdampak kategori terpilih ÷ (JP mengajar efektif + JP terdampak) × 100%.')}
                       {sortableHeading('Izin Datang Terlambat (Pribadi/Tugas)','lateArrivalCount','Total kejadian izin awal hari, semua kategori; satu guru/tanggal.')}
                       {sortableHeading('Izin Pulang Cepat (Pribadi/Tugas)','earlyDepartureCount','Total kejadian izin akhir hari, semua kategori; satu guru/tanggal.')}
@@ -530,13 +531,14 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                         <td className="px-3 py-3 text-center font-medium">{row.totalLeaveDays ?? '—'}</td>
                         <td className="px-3 py-3 text-center font-black text-emerald-700">{row.teachingSharePct == null ? '—' : `${row.teachingSharePct.toFixed(1)}%`}</td>
                         <td className="px-3 py-3 text-center font-black text-teal-700">{row.nonSchoolDutyTeachingSharePct == null ? '—' : `${row.nonSchoolDutyTeachingSharePct.toFixed(1)}%`}</td>
+                        <td className="px-3 py-3 text-center font-medium">{row.nonSchoolDutyLeaveDays ?? '—'}</td>
                         <td className="px-3 py-3 text-center font-black text-rose-700">{row.leaveSharePct == null ? '—' : `${row.leaveSharePct.toFixed(1)}%`}</td>
                         <td className="px-3 py-3 text-center font-bold text-amber-800">{formatPermissionEventCounts(row.permissionPatterns?.late)}</td>
                         <td className="px-3 py-3 text-center font-bold text-indigo-700">{formatPermissionEventCounts(row.permissionPatterns?.early)}</td>
                         <td className="px-3 py-3 text-center text-slate-600">{row.permissionPatterns?.reviewDays ?? '—'}</td>
                       </tr>
                     ))}
-                    {teacherRows.length === 0 && <tr><td colSpan={11} className="px-4 py-10 text-center text-slate-400">Tidak ada guru yang cocok dengan pencarian.</td></tr>}
+                    {teacherRows.length === 0 && <tr><td colSpan={12} className="px-4 py-10 text-center text-slate-400">Tidak ada guru yang cocok dengan pencarian.</td></tr>}
                   </tbody>
                 </table>
                 </div>

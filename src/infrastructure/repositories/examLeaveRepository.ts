@@ -1,7 +1,7 @@
 import {requireSupabaseClient} from '../supabase/client';
 import {isExamLeaveRecords,type ExamLeaveInput,type ExamLeaveRecord,type ExamLeaveDecision} from '../../domain/examLeave';
 export async function submitExamLeave(input:ExamLeaveInput):Promise<string>{const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_exam_leave_v1',{p_event_id:input.eventId,p_teacher_id:input.teacherId,p_date:input.date,p_sessions:input.sessions,p_category:input.category,p_reason:input.reason});if(error)throw new Error(error.message);if(typeof data!=='string'||!data)throw new Error('Invalid exam leave receipt');return data;}
-export async function listExamLeave(eventId:string,offset:number):Promise<ExamLeaveRecord[]>{const {data,error}=await requireSupabaseClient().rpc('ejadwal_list_exam_leave_v1',{p_event_id:eventId,p_offset:offset});if(error)throw new Error(error.message);if(!isExamLeaveRecords(data))throw new Error('Invalid exam leave response');return data;}
+export async function listExamLeave(eventId:string,offset:number,includePast=false):Promise<ExamLeaveRecord[]>{const {data,error}=await requireSupabaseClient().rpc('ejadwal_list_exam_leave_v2',{p_event_id:eventId,p_offset:offset,p_include_past:includePast});if(error)throw new Error(error.message);if(!isExamLeaveRecords(data))throw new Error('Invalid exam leave response');return data;}
 export async function decideExamLeave(id:string,decision:ExamLeaveDecision,note:string):Promise<void>{const {error}=await requireSupabaseClient().rpc('ejadwal_decide_exam_leave_v1',{p_id:id,p_decision:decision,p_note:note});if(error)throw new Error(error.message);}
 
 import {isExamPublicLeaveStatus,type ExamPublicLeaveStatus,isExamLeaveWAReceipt,type ExamLeaveWAReceipt} from '../../domain/examLeave';

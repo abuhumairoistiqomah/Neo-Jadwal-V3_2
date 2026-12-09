@@ -8,3 +8,7 @@ export async function splitExamSession(eventId:string,expected:string,date:strin
  const {data,error}=await requireSupabaseClient().rpc('ejadwal_exam_split_editor_v1',{p_event_id:eventId,p_expected:expected,p_date:date,p_code:code,p_i_start:times.iStart,p_i_end:times.iEnd,p_a_start:times.aStart,p_a_end:times.aEnd,p_control_groups:controlGroups,p_reviewed:reviewed});
  if(error)throw new Error(error.message);if(typeof data!=='string'||!Number.isFinite(Date.parse(data)))throw new Error('Invalid split revision');return data;
 }
+
+export async function addExamSupervisor(eventId:string,expected:string,payload:Record<string,unknown>):Promise<string>{const {data,error}=await requireSupabaseClient().rpc('ejadwal_exam_add_supervisor_v1',{p_event_id:eventId,p_expected_updated_at:expected,p_data:payload});if(error)throw new Error(error.message);if(typeof data!=='string'||!Number.isFinite(Date.parse(data)))throw new Error('Invalid maintenance revision');return data;}
+
+export async function swapExamSupervisors(eventId:string,expected:string,payload:Record<string,unknown>):Promise<string>{const {data,error}=await requireSupabaseClient().rpc('ejadwal_exam_swap_supervisors_v1',{p_event_id:eventId,p_expected_updated_at:expected,p_data:payload});if(error)throw new Error(error.message);if(typeof data!=='string'||!Number.isFinite(Date.parse(data)))throw new Error('Invalid maintenance revision');return data;}

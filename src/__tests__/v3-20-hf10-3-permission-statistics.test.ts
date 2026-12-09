@@ -19,14 +19,23 @@ test('reject malformed, mismatched or duplicate aggregates',()=>{
  assert.deepEqual(Object.keys(parsePermissionPatternStatistics({rows:[]})),[]);
 });
 test('sort by event totals, unavailable last, and CSV preserves breakdown/review',()=>{
- const a={...row('a',5),permissionPatterns:parsePermissionPatternStatistics({rows:[raw]}).t1};
+ const a={...row('a',5),nonSchoolDutyLeaveDays:3,permissionPatterns:parsePermissionPatternStatistics({rows:[raw]}).t1};
  const b=row('b',1),c=row('c',null);
  assert.deepEqual(sortTeacherActivityRows([b,c,a],'lateArrivalCount','desc').map(r=>r.teacherId),['a','b','c']);
  assert.deepEqual(sortTeacherActivityRows([b,c,a],'lateArrivalCount','asc').map(r=>r.teacherId),['b','a','c']);
  const csv=buildTeacherAnalyticsCsv([a,c]);
  assert.match(csv,/"5 \(3\/1\) · Lain: 1","2 \(0\/2\)","1"/);
  assert.match(csv,/"—","—","—"$/);
- assert.equal(csv.split('\n')[0].split(',').length,11);
+ const [header,aLine,cLine]=csv.split('\n').map(line=>line.split(','));
+ assert.deepEqual(header,[
+  '"Guru"','"Total JP Mengajar Efektif"','"Total JP Izin"','"Total Hari Mengajar Efektif"','"Total Hari Izin"',
+  '"Persentase JP Mengajar"','"Persentase JP Mengajar (Non Tugas Sekolah)"','"Total Hari Terdampak (Non Tugas Sekolah)"',
+  '"Persentase JP Izin"','"Izin Datang Terlambat — Total (Pribadi/Tugas)"','"Izin Pulang Cepat — Total (Pribadi/Tugas)"','"Hari Pola Izin Perlu Review"',
+ ]);
+ assert.equal(aLine.length,header.length);
+ assert.equal(cLine.length,header.length);
+ assert.equal(aLine[7],'"3"');
+ assert.equal(cLine[7],'"—"');
 });
 test('category selection preserves all-category event counts independently of selected JP filter',()=>{
  const a={...row('a',5),permissionPatterns:parsePermissionPatternStatistics({rows:[raw]}).t1};

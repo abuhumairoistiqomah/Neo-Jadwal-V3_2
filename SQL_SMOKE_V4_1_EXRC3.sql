@@ -1,0 +1,41 @@
+-- STAGING ONLY. Synthetic records, rollback. Requires a staff user.
+BEGIN;
+DO $$
+DECLARE actor uuid; ev uuid:=gen_random_uuid(); t1 uuid:=gen_random_uuid(); t2 uuid:=gen_random_uuid(); t3 uuid:=gen_random_uuid(); c1 uuid:=gen_random_uuid(); c2 uuid:=gen_random_uuid(); dt date:=(now() at time zone 'Asia/Jakarta')::date; stamp timestamptz; next_stamp timestamptz; args jsonb; reversed_args jsonb; blocked boolean:=false; snapshot jsonb;
+BEGIN
+ SELECT user_id INTO actor FROM public.user_roles WHERE role IN ('ADMIN','WAKASEK') ORDER BY user_id LIMIT 1;
+ IF actor IS NULL THEN RAISE EXCEPTION 'Staging staff fixture required'; END IF;
+ PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+ PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',actor::text,'role','authenticated')::text,true);
+ INSERT INTO public.teachers(id,full_name,gender) VALUES(t1,'RC3 test '||t1,'IKHWAN'),(t2,'RC3 test '||t2,'AKHWAT'),(t3,'RC3 test '||t3,'IKHWAN');
+ INSERT INTO public.classes(id,code,display_name,gender) VALUES(c1,'RC3-'||c1,'RC3 fixture I','IKHWAN'),(c2,'RC3-'||c2,'RC3 fixture A','AKHWAT');
+ INSERT INTO public.ejadwal_exam_events(id,title,date_start,date_end,status,created_by,updated_by) VALUES(ev,'RC3 rollback fixture',dt,dt,'DRAFT',actor,actor);
+ INSERT INTO public.ejadwal_exam_sessions(event_id,exam_date,session_code,start_time,end_time) VALUES(ev,dt,'S1','08:00','10:15');
+ INSERT INTO public.ejadwal_exam_rooms(event_id,room_code) VALUES(ev,'ROOM 2'),(ev,'ROOM 4');
+ INSERT INTO public.ejadwal_exam_room_classes(event_id,room_code,class_id) VALUES(ev,'ROOM 2',c1),(ev,'ROOM 4',c2);
+ INSERT INTO public.ejadwal_exam_slots(event_id,exam_date,session_code,room_code,supervisor_no,teacher_id) VALUES(ev,dt,'S1','ROOM 2',1,t3),(ev,dt,'S1','ROOM 2',2,t1),(ev,dt,'S1','ROOM 4',1,t2);
+ INSERT INTO public.ejadwal_exam_slot_subjects(event_id,exam_date,session_code,room_code,class_id,subject) VALUES(ev,dt,'S1','ROOM 2',c1,'SCIENCE'),(ev,dt,'S1','ROOM 4',c2,'MATH');
+ INSERT INTO public.ejadwal_exam_session_timing(event_id,exam_date,session_code,i_start,i_end,a_start,a_end) VALUES(ev,dt,'S1','08:00','10:15','08:00','10:00');
+ SELECT updated_at INTO stamp FROM public.ejadwal_exam_events WHERE id=ev;
+ snapshot:=public.ejadwal_exam_badal_day_v1(ev,dt);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot->'teachers') t WHERE t->>'id'=t1::text AND (t->>'total')::int=1 AND (t->>'minutes')::numeric=135) THEN RAISE EXCEPTION 'Draft workload mismatch'; END IF;
+ args:=jsonb_build_object('date',dt,'session_code','S1','room_code','ROOM 4','supervisor_no',1,'teacher_id',t1,'expected_target_teacher_id',t2,'source_room_code','ROOM 2','source_supervisor_no',2,'reviewed',true);
+ next_stamp:=public.ejadwal_exam_swap_supervisors_v1(ev,stamp,args);
+ IF NOT EXISTS(SELECT 1 FROM public.ejadwal_exam_slots WHERE event_id=ev AND room_code='ROOM 4' AND supervisor_no=1 AND teacher_id=t1) OR NOT EXISTS(SELECT 1 FROM public.ejadwal_exam_slots WHERE event_id=ev AND room_code='ROOM 2' AND supervisor_no=2 AND teacher_id=t2) OR NOT EXISTS(SELECT 1 FROM public.ejadwal_exam_slots WHERE event_id=ev AND room_code='ROOM 2' AND supervisor_no=1 AND teacher_id=t3) THEN RAISE EXCEPTION 'Swap or other supervisor mismatch'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.ejadwal_exam_slot_subjects WHERE event_id=ev AND room_code='ROOM 4' AND subject='MATH' AND class_id=c2) OR NOT EXISTS(SELECT 1 FROM public.ejadwal_exam_slot_subjects WHERE event_id=ev AND room_code='ROOM 2' AND subject='SCIENCE' AND class_id=c1) THEN RAISE EXCEPTION 'Subjects changed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.ejadwal_exam_maintenance_audit WHERE event_id=ev AND action='SLOT_SWAP' AND before_data->'target'->>'teacher_id'=t2::text AND after_data->'target'->>'teacher_id'=t1::text) THEN RAISE EXCEPTION 'Audit missing'; END IF;
+ snapshot:=public.ejadwal_exam_badal_day_v1(ev,dt);
+ IF NOT EXISTS(SELECT 1 FROM jsonb_array_elements(snapshot->'teachers') t WHERE t->>'id'=t1::text AND (t->>'total')::int=1 AND (t->>'minutes')::numeric=120) THEN RAISE EXCEPTION 'Swapped workload mismatch'; END IF;
+ BEGIN PERFORM public.ejadwal_exam_swap_supervisors_v1(ev,stamp,args); EXCEPTION WHEN serialization_failure THEN blocked:=true; END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Stale revision allowed'; END IF;
+ reversed_args:=args||jsonb_build_object('teacher_id',t2,'expected_target_teacher_id',t1);
+ INSERT INTO public.ejadwal_exam_leave_requests(event_id,teacher_id,exam_date,session_codes,category,reason,status) VALUES(ev,t1,dt,array['S1'],'PERSONAL','RC3 test','PENDING');
+ SELECT updated_at INTO next_stamp FROM public.ejadwal_exam_events WHERE id=ev;
+ blocked:=false;
+ BEGIN PERFORM public.ejadwal_exam_swap_supervisors_v1(ev,next_stamp,reversed_args); EXCEPTION WHEN OTHERS THEN IF SQLERRM NOT LIKE '%unavailable due to leave%' THEN RAISE; END IF; blocked:=true; END;
+ IF NOT blocked THEN RAISE EXCEPTION 'Leave protection failed'; END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.ejadwal_exam_slots WHERE event_id=ev AND room_code='ROOM 4' AND teacher_id=t1) THEN RAISE EXCEPTION 'Rejected swap mutated slots'; END IF;
+ SET CONSTRAINTS ALL IMMEDIATE;
+END $$;
+SELECT 'PASS — draft stats, atomic swap, positions, subjects, audit, overlay minutes, stale revision and leave protection' result;
+ROLLBACK;

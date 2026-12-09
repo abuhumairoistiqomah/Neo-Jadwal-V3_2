@@ -27,6 +27,8 @@ export class ManagementAnalyticsRepository {
     if (categoryActivityResult.error) throw new Error(
       `Kategori guru V3.20 RC1.2 belum tersedia. Jalankan migration RC1.2: ${getErrorMessage(categoryActivityResult.error, "RPC gagal dimuat.")}`,
     );
+    const categoryActivity = parseManagementTeacherCategoryActivity(categoryActivityResult.data);
+    if (categoryActivity.some(row=>row.nonSchoolDutyDays===undefined)) throw new Error('EX-RC.2: migration analytics hari izin ujian belum terpasang.');
     const base = mergeTeacherEffectiveActivity(normalizeManagementAnalyticsPayload(baseResult.data || {}), activityResult.data);
     return {
       ...base,
@@ -35,7 +37,7 @@ export class ManagementAnalyticsRepository {
         const permissionPatterns = patterns.rows ? (patterns.rows[row.teacherId] ?? emptyPermissionPatternStatistics()) : null;
         return {...row,permissionPatterns,lateArrivalCount:permissionPatterns?.late.total ?? null,earlyDepartureCount:permissionPatterns?.early.total ?? null};
       }),
-      categoryActivity:parseManagementTeacherCategoryActivity(categoryActivityResult.data),
+      categoryActivity,
     };
   }
 }
