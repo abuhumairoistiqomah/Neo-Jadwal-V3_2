@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+const old=readFileSync('supabase/migrations/202612100001_v4_1_exrc35_multi_cancellation.sql','utf8');
+const sql=readFileSync('supabase/migrations/202612100002_v4_1_exrc351_clear_timeout.sql','utf8');
+test('ROOM_CLEAR defers whole-day validation until all batch actions are finished',()=>{const room=sql.slice(sql.indexOf("elsif a->>'action'='ROOM_CLEAR'"),sql.indexOf("elsif a->>'action'='SLOT_SAVE'"));assert.doesNotMatch(room,/perform public.ejadwal_exam_assert_split_v1/);assert.match(room,/needs_clear_validation:=true/);assert.equal((sql.match(/perform public.ejadwal_exam_assert_split_v1/g)||[]).length,1);assert.match(sql,/end loop;\s*--[^\n]*\n if needs_clear_validation then\s*perform public.ejadwal_exam_assert_split_v1\(e.id,array\[p_date\]\);\s*end if;\s*return stamp;/);});
+test('SQL preserves every existing write, permission and per-step safeguard except timing of clear assertion',()=>{const normalize=(v:string)=>v.replace(/^--[^\n]*\n/gm,'').replace(/^\s*--[^\n]*\n/gm,'').replace(' needs_clear_validation boolean:=false;','').replace('    needs_clear_validation:=true;','    perform public.ejadwal_exam_assert_split_v1(e.id,array[p_date]);').replace(/ if needs_clear_validation then\s*perform public.ejadwal_exam_assert_split_v1\(e.id,array\[p_date\]\);\s*end if;\n/,'').replace(/\s+/g,' ').trim();assert.equal(normalize(sql),normalize(old));assert.doesNotMatch(sql,/set\s+statement_timeout|set_config\s*\(\s*'statement_timeout'/i);});
