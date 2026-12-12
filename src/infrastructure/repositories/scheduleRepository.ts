@@ -7,7 +7,10 @@ import type {
   Teacher,
 } from "../../domain/models";
 
+import type { TemporaryClass } from "../../domain/schedule/temporaryClasses";
+
 export interface ScheduleDataSnapshot {
+  temporaryClasses?: TemporaryClass[];
   teachers: Teacher[];
   schedules: ScheduleItem[];
   logs: LogIzinItem[];

@@ -19,6 +19,8 @@ export interface ScheduleImportTeacherMaster {
 }
 
 export interface ScheduleImportClassMaster {
+  active_from?: string | null;
+  active_until?: string | null;
   id: string;
   code: string;
   display_name: string;
@@ -153,9 +155,13 @@ export function parseTimeRange(raw: unknown): { startTime: string; endTime: stri
   return { startTime: hhmm(match[1], match[2]), endTime: hhmm(match[3], match[4]) };
 }
 
+export function isEmptyOriAssignment(raw: unknown): boolean {
+  return /^(?:[-–—]+|kosong)?$/i.test(String(raw ?? "").trim());
+}
+
 export function parseAssignmentCell(raw: unknown): { subject: string; teacherTokens: string[] } | null {
   const value = String(raw ?? "").replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim();
-  if (!value || value === "-") return null;
+  if (isEmptyOriAssignment(value)) return null;
   const match = value.match(/^(.*?)\s*\((.*)\)\s*$/);
   if (!match) return { subject: value, teacherTokens: [] };
   const subject = match[1].trim();
@@ -212,13 +218,14 @@ export function parseOriScheduleMatrix(matrix: unknown[][]): { rows: OriParsedRo
 
     for (let rowIndex = headerRowIndex + 1; rowIndex < nextDayRowIndex; rowIndex += 1) {
       const periodRaw = resolveMatrixCell(matrix, rowIndex, 0);
+      if (!/^[0-6]$/.test(String(periodRaw ?? "").trim())) continue;
       const period = Number(periodRaw);
-      if (!Number.isFinite(period) || period < 0 || period > 6) continue;
 
-      const timeRange = parseTimeRange(resolveMatrixCell(matrix, rowIndex, 1));
+      const rawTime = resolveMatrixCell(matrix, rowIndex, 1);
+      const timeRange = parseTimeRange(rawTime);
       const hasAnyAssignment = classColumns.some(({ columnIndex }) => {
         const value = String(resolveMatrixCell(matrix, rowIndex, columnIndex) ?? "").trim();
-        return value !== "" && value !== "-";
+        return !isEmptyOriAssignment(value);
       });
       if (!hasAnyAssignment) continue;
       if (!timeRange) {
@@ -252,6 +259,14 @@ export function parseOriScheduleMatrix(matrix: unknown[][]): { rows: OriParsedRo
           issues.push({ severity: "ERROR", code: "EMPTY_SUBJECT", message: "Mata pelajaran kosong.", sourceCell });
           return;
         }
+        // A dated ori may contain two labelled time ranges in one cell.
+        const timeText=String(rawTime ?? "");
+        const splitTimes=/\bIkhwan\b/i.test(timeText)&&/\bAkhwat\b/i.test(timeText);
+        const group = /(?:\bAkhwat\b|\sA)$/i.test(className) ? 'Akhwat' : /(?:\bIkhwan\b|\sI)$/i.test(className) ? 'Ikhwan' : '';
+        const specificTime = splitTimes && group ? parseTimeRange(timeText.match(new RegExp(group+'\\s*:?\\s*(\\d{1,2}[.:]\\d{2}\\s*[-–—]\\s*\\d{1,2}[.:]\\d{2})','i'))?.[1]) : timeRange;
+        if (splitTimes && (!group || !specificTime)) {
+          issues.push({severity:'ERROR',code:'MISSING_GROUP_TIME',message:`Rentang waktu kelompok tidak terbaca untuk ${className}.`,sourceCell});return;
+        }
         rows.push({
           sourceCell,
           sourceRow: rowIndex + 1,
@@ -260,8 +275,8 @@ export function parseOriScheduleMatrix(matrix: unknown[][]): { rows: OriParsedRo
           dayName: dayMarker.name,
           dayOfWeek: dayMarker.number,
           period,
-          startTime: timeRange.startTime,
-          endTime: timeRange.endTime,
+          startTime: (specificTime || timeRange).startTime,
+          endTime: (specificTime || timeRange).endTime,
           rawAssignment: String(resolvedValue ?? "").trim(),
           subject: assignment.subject,
           teacherTokens: assignment.teacherTokens,

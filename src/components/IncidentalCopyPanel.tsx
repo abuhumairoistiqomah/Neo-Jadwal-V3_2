@@ -1,3 +1,4 @@
+import {classAvailableOn} from "../domain/schedule/temporaryClasses";
 import React, { useMemo, useState } from "react";
 import { ClipboardCopy, Loader2 } from "lucide-react";
 import type { JadwalInsidentalItem, ScheduleItem, LogIzinItem } from "../domain/models";
@@ -32,7 +33,7 @@ export const IncidentalCopyPanel: React.FC<Props> = ({ schedules, incidentals, l
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
-  const activeClasses = useMemo(() => (context?.classes || []).filter(c => c.is_active !== false), [context]);
+  const activeClasses = useMemo(() => (context?.classes || []).filter(c => classAvailableOn(c,date)), [context,date]);
   const sourceClass = activeClasses.find(c => c.id === sourceClassId);
   const sourceRows = incidentals.filter(row => row.tanggal === date
     && sourceClass && isClassMatch(row.kelas, sourceClass.display_name)

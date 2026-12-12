@@ -25,6 +25,8 @@ export interface TeacherRow {
 }
 
 export interface ClassRow {
+  active_from?: string | null;
+  active_until?: string | null;
   id: string;
   code: string;
   display_name: string;
@@ -78,6 +80,7 @@ export interface ScheduleIncidentalRow {
   override_start_time?: string | null;
   override_end_time?: string | null;
   override_room_id?: string | null;
+  override_room_cleared?: boolean | null;
   override_is_combined?: boolean | null;
   override_class_mode?: ScheduleClassMode | null;
   override_special_note?: string | null;
@@ -332,6 +335,7 @@ export function mapIncidentalRows(args: {
       id: row.id,
       tanggal: row.schedule_date,
       kelas: classById.get(row.class_id)?.display_name || "",
+      ...(classById.get(row.class_id)?.active_from ? {temporaryClass:true} : {}),
       jam_ke: Number(row.period),
       mapel: row.override_subject || "",
       mulai: row.override_start_time?.slice(0, 5) || "",
@@ -344,7 +348,9 @@ export function mapIncidentalRows(args: {
       guru6: teacherSlots[5],
       kelasgabung: row.override_class_mode ? scheduleClassModeToLegacy(row.override_class_mode) : booleanToLegacy(row.override_is_combined),
       ruangan: row.override_room_id || "",
+      roomCleared: row.override_room_cleared === true && !row.override_room_id,
       keterangan_khusus: row.override_special_note || "",
+      specialNoteOverridden: row.override_special_note != null,
       alasan: row.reason || "",
       tipe_insidental: row.incidental_type || row.kind || "",
       copiedFromIncidentalId: row.copied_from_incidental_id || undefined,
@@ -479,7 +485,9 @@ export function mapCoverageRows(
 }
 
 export function mapRelationalScheduleRows(rows: RelationalScheduleRows): ScheduleDataSnapshot {
+  const temporaryClasses = rows.classes.filter(c=>c.active_from && c.active_until).map(c=>({...c,active_from:c.active_from!,active_until:c.active_until!}));
   return {
+    ...(temporaryClasses.length ? {temporaryClasses} : {}),
     teachers: mapTeacherRows(rows.teachers),
     schedules: mapScheduleRows({
       scheduleMaster: rows.scheduleMaster,

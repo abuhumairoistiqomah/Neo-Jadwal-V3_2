@@ -94,7 +94,7 @@ export const SyaikhScheduleMassImporter: React.FC<Props> = ({ schedules, inciden
       schedules,
       incidentals,
       teachers: context.teachers,
-      classes: context.classes,
+      classes: context.classes.filter(c=>!c.active_from&&!c.active_until),
       selectedSyaikhId: selectedTeacherId,
       subjectMatcher,
       annotateSpecialNote,

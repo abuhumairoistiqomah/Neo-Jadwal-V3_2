@@ -3,7 +3,7 @@ import {
   Teacher, ScheduleItem, LogIzinItem, JadwalInsidentalItem, MasterRuanganItem, KalenderAkademikItem,
   checkIsITBA, checkIsNative, isSameDay, isITBACoreSubject, isAlQuranOrTahsin, 
   getRoomDisplayName, resolveRoomInfo, matchRoomId,
-  getSchoolWeekDateStrings, getAcademicCalendarEvent 
+  getAcademicCalendarEvent 
 } from "../types";
 import { 
   ArrowLeft, Calendar, UserCheck, HelpCircle, Save, 
@@ -15,7 +15,7 @@ import { JAM_TIME_MAP, RECOMMENDED_WEEKLY_JP_LIMIT } from "../constants/schedule
 import { loadApprovedLeavePeriodsForDate } from "../infrastructure/repositories/approvedLeaveAvailabilityRepository";
 import type { ApprovedLeavePeriodAvailability } from "../domain/inval/recommendationPerformance";
 import { buildEffectiveScheduleForDate } from "../domain/schedule/effectiveSchedule";
-import { buildBadalWorkloads, emptyBadalWorkload, isBadalTeachingSlot, projectBadalSlots } from "../domain/inval/badalWorkload";
+import { buildBadalWorkloads, emptyBadalWorkload, isBadalTeachingSlot, projectBadalSlots, resolveBadalWeekRows } from "../domain/inval/badalWorkload";
 import { genderPreferenceRank, type GenderPreference } from "../domain/classGender";
 import { resolveNormalTeachingBlock, type SubstituteAvailabilityStatus, type SubstituteConstraint } from "../domain/substituteAvailability";
 import { evaluateSubstituteCandidatePolicy } from "../domain/inval/candidatePolicy";
@@ -648,21 +648,16 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
     });
   }, [tanggal, schedules, jadwalInsidental, logs, kalenderAkademik]);
 
-  // Dates (Monday-Friday) for the selected week
-  const schoolWeek = useMemo(() => {
-    return getSchoolWeekDateStrings(tanggal);
-  }, [tanggal]);
-
   // Badal-only workload: one unique instructional slot per date + JP.
   // Homeroom remains in availability, coverage and Management Analytics.
   const { teacherWeeklyLoads, teacherDailyLoads } = useMemo(() => {
-    const rows = schoolWeek.flatMap(({ dateStr }) => dateStr === tanggal
+    const rows = resolveBadalWeekRows(tanggal, dateStr => dateStr === tanggal
       ? effectiveSchedulesForDate
       : buildEffectiveScheduleForDate({
         date: dateStr, schedules, jadwalInsidental, logs, kalenderAkademik,
       }));
     return buildBadalWorkloads(rows, tanggal);
-  }, [schoolWeek, schedules, jadwalInsidental, logs, tanggal, kalenderAkademik, effectiveSchedulesForDate]);
+  }, [schedules, jadwalInsidental, logs, tanggal, kalenderAkademik, effectiveSchedulesForDate]);
 
   // V3.11.1 performance indexes. These are rebuilt only when schedule/log inputs change,
   // never when the user types into the per-JP task textarea.
@@ -766,33 +761,11 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
       return { isConflict: false, isSameRoom: true, message: "Ruangan tujuan sama dengan ruangan saat ini." };
     }
 
-    const daySchedules = schedules.filter(s => isSameDay(s.hari, selectedDayName));
-    const todaysInc = (jadwalInsidental || []).filter(inc => inc.tanggal === tanggal);
-
-    const otherUsages: Array<{ kelas: string; mapel: string }> = [];
-
-    todaysInc.forEach(inc => {
-      if (Number(inc.jam_ke) === Number(targetRowForRelocation.jam_ke) && inc.ruangan) {
-        const incRoomId = matchRoomId(inc.ruangan, masterRuangan || []);
-        if (incRoomId === relocationTargetRoom && inc.kelas?.trim().toLowerCase() !== targetRowForRelocation.kelas.trim().toLowerCase()) {
-          otherUsages.push({ kelas: inc.kelas, mapel: inc.mapel || "Mata Pelajaran" });
-        }
-      }
-    });
-
-    if (otherUsages.length === 0) {
-      daySchedules.forEach(s => {
-        if (Number(s.jam_ke) === Number(targetRowForRelocation.jam_ke) && s.ruangan) {
-          const sRoomId = matchRoomId(s.ruangan, masterRuangan || []);
-          if (sRoomId === relocationTargetRoom && s.kelas?.trim().toLowerCase() !== targetRowForRelocation.kelas.trim().toLowerCase()) {
-            const hasInc = todaysInc.some(inc => inc.kelas?.trim().toLowerCase() === s.kelas.trim().toLowerCase() && Number(inc.jam_ke) === Number(s.jam_ke));
-            if (!hasInc) {
-              otherUsages.push({ kelas: s.kelas, mapel: s.mapel });
-            }
-          }
-        }
-      });
-    }
+    const otherUsages = effectiveSchedulesForDate.filter(s => s.isActive &&
+      Number(s.jam_ke) === Number(targetRowForRelocation.jam_ke) && !!s.ruangan &&
+      s.kelas.trim().toLowerCase() !== targetRowForRelocation.kelas.trim().toLowerCase() &&
+      matchRoomId(s.ruangan, masterRuangan || []) === relocationTargetRoom
+    ).map(s => ({kelas:s.kelas,mapel:s.mapel}));
 
     const targetRoomObj = (masterRuangan || []).find(r => r.id_ruangan === relocationTargetRoom);
     const roomName = targetRoomObj ? targetRoomObj.nama_ruangan : relocationTargetRoom;
@@ -811,7 +784,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
       isSameRoom: false,
       message: `✅ Ruangan ${roomName} TERSEDIA pada JP ${targetRowForRelocation.jam_ke}.`
     };
-  }, [enableRoomRelocation, targetRowForRelocation, relocationTargetRoom, currentRoomInfo, schedules, jadwalInsidental, selectedDayName, tanggal, masterRuangan]);
+  }, [enableRoomRelocation, targetRowForRelocation, relocationTargetRoom, currentRoomInfo, effectiveSchedulesForDate, masterRuangan]);
 
   // Handle Hour checkbox change
   const handleHourToggle = (hour: number) => {
@@ -1085,7 +1058,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
         return {
           teacher: candidate, eligible: false, isAbsentAtPeriod, isPendamping: false, ...pendampingInfo, isPendampingOnDay,
           jpCount: totalJpCount, mengajarJp, pendampingJp, dailyLoad: dailyLoadObj, weeklyLoad: weeklyLoadObj,
-          score: -999, reasons: ["Sedang mengajar kelas reguler"], genderPreference,
+          score: -999, reasons: [(dayStats?.scheduleByPeriod.get(Number(jam_ke)) || []).filter(s=>s.isActive&&s.temporaryClass).length ? `Sedang bertugas kelas sementara JP ${jam_ke}: ${(dayStats?.scheduleByPeriod.get(Number(jam_ke)) || []).filter(s=>s.isActive&&s.temporaryClass).map(s=>`${s.kelas} (${s.mapel})`).join(" / ")}` : "Sedang mengajar kelas reguler / insidental"], genderPreference,
           constraintStatus: constraintAvailability.status, constraintReasons, constraintIds,
           requiresConstraintOverride: constraintAvailability.requiresOverride,
         };

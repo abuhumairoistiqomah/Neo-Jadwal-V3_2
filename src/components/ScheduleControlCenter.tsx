@@ -72,6 +72,7 @@ function metadataSummary(version: ScheduleVersionRow): string | null {
   const after = (version.metadata?.after_data || {}) as Record<string, unknown>;
   if (version.sourceAction === "SCHEDULE_IMPORT_PUBLISH") {
     const inserted = Number(after.inserted || 0);
+    if (after.mode === "DATED_IMPORT") return `Impor bertanggal: ${inserted} slot • ${Number(after.archived || 0)} insidental diarsipkan • ${Number(after.suppressed || 0)} JP kosong`;
     const deactivated = Number(after.deactivated || 0);
     return `${inserted} slot masuk • ${deactivated} slot dinonaktifkan`;
   }

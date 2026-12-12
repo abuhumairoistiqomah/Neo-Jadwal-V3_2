@@ -12,6 +12,7 @@ import {
   renderTaskWithLinks, getRoomDisplayName, resolveRoomInfo, hasMeaningfulValue,
   getAcademicCalendarEvent, getAcademicCalendarEventsForDate, isDateInRange
 } from "../types";
+import { isDatedImportEmptySlot } from "../domain/calendar";
 import { JAM_TIME_MAP } from "../constants/schedule";
 import { teachingSessionSignature } from "../domain/schedule/teachingSession";
 import { activeMqTransferMatches, eligibleMqReceivingClasses, mqTransfersForRegularGroup, type MqTransferRecord } from "../domain/schedule/mqStudentTransfer";
@@ -45,7 +46,10 @@ function SubstituteWarningSuffix({ log, assignedClass }: { log: LogIzinItem; ass
   return <> Digantikan oleh <strong className={assignedClass}>{substituteName}</strong>.</>;
 }
 
+import {visibleTemporaryClasses,type TemporaryClass} from "../domain/schedule/temporaryClasses";
+
 interface DashboardProps {
+  temporaryClasses?: TemporaryClass[];
   teachers: Teacher[];
   schedules: ScheduleItem[];
   logs: LogIzinItem[];
@@ -59,7 +63,7 @@ interface DashboardProps {
   calendarAuthEpoch?: number;
   schoolToday?: string;
   missingTaskCount?: number;
-  onEditSchedule?: (items: ScheduleItem[], options?: { initialDate?: string }) => void;
+  onEditSchedule?: (items: ScheduleItem[], options?: { initialDate?: string; datedOnly?: boolean }) => void;
   setPage: (page: ActivePage) => void;
 }
 
@@ -68,6 +72,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   schedules,
   logs = [],
   jadwalInsidental = [],
+  temporaryClasses = [],
   masterRuangan = [],
   kalenderAkademik = [],
   substituteConstraints = [],
@@ -104,6 +109,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   } | null>(null);
 
 
+  const [selectedDate, setSelectedDate] = useState<string>(() => schoolToday);
   // Compute all unique classes from schedules
   const classesList = useMemo(() => {
     const unique = new Set<string>();
@@ -112,8 +118,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
         unique.add(s.kelas.trim());
       }
     });
+    visibleTemporaryClasses(temporaryClasses,[selectedDate]).forEach(c=>unique.add(c.display_name));
     return Array.from(unique).sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }));
-  }, [schedules]);
+  }, [schedules,temporaryClasses,selectedDate]);
 
   // Sync selectedClass with localStorage when it changes
   useEffect(() => {
@@ -134,7 +141,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     }
   }, [classesList]);
 
-  const [selectedDate, setSelectedDate] = useState<string>(() => schoolToday);
+
 
   useEffect(() => {
     let cancelled = false;
@@ -300,14 +307,16 @@ export const Dashboard: React.FC<DashboardProps> = ({
       // Do not show leave records for teachers replaced by an explicit new team.
       const explicitTeacherReplacement = periodMasterItems.some(item => item.teacherTeamReplaced);
       const slotTeachers = new Set(periodMasterItems.flatMap(item => item.scheduledTeachers.map(name => name.trim().toLowerCase())));
+      const emptyImportedSlot = isDatedImportEmptySlot(getAcademicCalendarEvent(selectedDate, selectedClass, Number(jamKe), kalenderAkademik)) && !periodMasterItems.some(item=>item.isActive);
       const periodLogs = classLogsForDate.filter(log =>
+        !emptyImportedSlot &&
         Number(log.jam_ke) === Number(jamKe) &&
         (!explicitTeacherReplacement || slotTeachers.has(String(log.guru_izin || "").trim().toLowerCase()))
       );
 
       const academicEvent = periodMasterItems.some((item) => item.isActive)
         ? null
-        : getAcademicCalendarEvent(selectedDate, selectedClass, Number(jamKe), kalenderAkademik);
+        : emptyImportedSlot ? null : getAcademicCalendarEvent(selectedDate, selectedClass, Number(jamKe), kalenderAkademik);
 
       const hasMaster = periodMasterItems.length > 0;
       const hasIncidental = periodMasterItems.some(item => item.isOverridden);
@@ -813,6 +822,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
     
     // Filter active items for today
     const rawActive = kalenderAkademik.filter(item => {
+      if (isDatedImportEmptySlot(item)) return false;
       const status = (item.status || "Aktif").trim().toLowerCase();
       if (status !== "" && status !== "aktif") return false;
       return isDateInRange(selectedDate, item.tanggal_mulai, item.tanggal_selesai);
@@ -1541,10 +1551,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           </div>
 
                           <div className="flex flex-wrap items-center gap-3 text-sm">
-                            {isAdmin && onEditSchedule && !item.isInval && !item.isOverridden && !item.isCancelledForKalender && !item.isCancelledForInval && (
+                            {isAdmin && onEditSchedule && !item.isInval && !item.isCancelledForKalender && !item.isCancelledForInval && (
                               <button
                                 type="button"
-                                onClick={() => onEditSchedule(isGabung ? item.items : [item.items[0]], { initialDate: selectedDate })}
+                                onClick={() => onEditSchedule(isGabung ? item.items : [item.items[0]], { initialDate: selectedDate, datedOnly: item.isOverridden })}
                                 className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white/90 px-2.5 py-1.5 text-[11px] font-black text-blue-700 shadow-sm hover:bg-blue-50"
                                 title="Edit canonical schedule"
                               >
@@ -1788,12 +1798,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                 ⚠️ Pengganti Belum Ditentukan
                               </span>
                             )}
-                            {isAdmin && onEditSchedule && !period.isAcademicEvent && !period.isIncidental && period.items.length > 0 && (
+                            {isAdmin && onEditSchedule && !period.isAcademicEvent && period.items.length > 0 && (
                               <button
                                 type="button"
                                 onClick={() => {
-                                  const canonicalItems = period.items.map((item) => schedules.find((source) => source.id === item.id) || item);
-                                  onEditSchedule(canonicalItems, { initialDate: selectedDate });
+                                  const canonicalItems = period.isIncidental ? period.items : period.items.map((item) => schedules.find((source) => source.id === item.id) || item);
+                                  onEditSchedule(canonicalItems, { initialDate: selectedDate, datedOnly: period.isIncidental });
                                 }}
                                 className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white/95 px-2.5 py-1 text-[11px] font-black text-blue-700 shadow-sm hover:bg-blue-50"
                                 title="Quick Edit jadwal kelas — permanen atau hanya tanggal ini"

@@ -1,3 +1,4 @@
+import {EXAM_CONTEXT_CHANGED} from '../domain/examSchedule';
 import {formatExamDate} from '../domain/examDateDisplay';
 import { maintainExam } from '../infrastructure/repositories/examMaintenanceRepository';
 import { ExamDataReadiness } from './ExamDataReadiness';
@@ -16,6 +17,7 @@ export function ExamPeriodAdmin() {
   const repo=useMemo(()=>new ExamFoundationRepository(),[]);
   const [events,setEvents]=useState<ExamEvent[]>([]);
   const [draft,setDraft]=useState<ExamEventDraft>(emptyDraft);
+  const editingPublished=events.find(e=>e.id===draft.id&&e.status==='PUBLISHED');
   const [loading,setLoading]=useState(true);
   const [busy,setBusy]=useState(false);
   const [authorized,setAuthorized]=useState(false);
@@ -38,7 +40,12 @@ export function ExamPeriodAdmin() {
   async function save(e:React.FormEvent){
     e.preventDefault();if(!authorized||busy||loading||!examDraftValid(draft))return;
     setBusy(true);setError('');setMessage('');
-    try{await repo.saveDraft(draft);setDraft(emptyDraft());setMessage(t('Draft periode ujian tersimpan.'));setRevision(v=>v+1);}
+    try{if(editingPublished){
+      const shrinks=draft.date_start>editingPublished.date_start||draft.date_end<editingPublished.date_end;
+      const warning=shrinks?'\nJadwal, Homeroom, Controlling, Badal, dan izin ujian di luar rentang baru akan diarsipkan (histori tetap tersimpan). Izin reguler tidak berubah.':'\nTanggal tambahan belum memiliki jadwal sampai diimpor.';
+      if(!window.confirm(`${editingPublished.title}\n${editingPublished.date_start} – ${editingPublished.date_end} → ${draft.date_start} – ${draft.date_end}${warning}\nSimpan perubahan periode terpublikasi?`))return;
+      await repo.updatePublished(draft);setMessage(t('Periode ujian terpublikasi diperbarui.'));window.dispatchEvent(new Event(EXAM_CONTEXT_CHANGED));
+    }else{await repo.saveDraft(draft);setMessage(t('Draft periode ujian tersimpan.'));}setDraft(emptyDraft());setRevision(v=>v+1);}
     catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
@@ -51,14 +58,14 @@ export function ExamPeriodAdmin() {
     {loading&&<p role="status"><T>Memuat halaman…</T></p>}
     {authorized&&!loading&&<>
       <form onSubmit={save} className="space-y-3">
-        <h3 className="font-bold"><T>{draft.id?'Edit draft ujian':'Buat draft ujian'}</T></h3>
+        <h3 className="font-bold"><T>{editingPublished?'Edit periode ujian terpublikasi':draft.id?'Edit draft ujian':'Buat draft ujian'}</T></h3>
         <label className="block text-sm font-semibold"><T>Nama periode ujian</T><input className={field} required maxLength={160} value={draft.title} onChange={e=>setDraft(v=>({...v,title:e.target.value}))}/></label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3"><label className="text-sm font-semibold"><T>Tanggal mulai</T><input className={field} type="date" required value={draft.date_start} onChange={e=>setDraft(v=>({...v,date_start:e.target.value}))}/>{draft.date_start&&<span className="block mt-1 text-xs font-normal text-slate-600 break-words">{formatExamDate(draft.date_start,language)}</span>}</label><label className="text-sm font-semibold"><T>Tanggal selesai</T><input className={field} type="date" required min={draft.date_start} value={draft.date_end} onChange={e=>setDraft(v=>({...v,date_end:e.target.value}))}/>{draft.date_end&&<span className="block mt-1 text-xs font-normal text-slate-600 break-words">{formatExamDate(draft.date_end,language)}</span>}</label></div>
-        <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy||!examDraftValid(draft)} className="rounded-xl bg-slate-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-40"><T>Simpan draft</T></button><button type="button" disabled={busy} onClick={()=>setDraft(emptyDraft())} className="rounded-xl border px-4 py-2 text-sm"><T>Batal</T></button></div>
+        <div className="flex flex-wrap gap-2"><button type="submit" disabled={busy||!examDraftValid(draft)} className="rounded-xl bg-slate-900 text-white px-4 py-2 text-sm font-bold disabled:opacity-40"><T>{editingPublished?'Simpan perubahan':'Simpan draft'}</T></button><button type="button" disabled={busy} onClick={()=>setDraft(emptyDraft())} className="rounded-xl border px-4 py-2 text-sm"><T>Batal</T></button></div>
       </form>
       <h3 className="font-bold"><T>Daftar periode ujian</T></h3>
       {!events.length&&<p className="text-sm text-slate-500"><T>Belum ada periode ujian.</T></p>}
-      {events.slice(0,100).map(event=><div key={event.id} className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><p className="font-semibold break-words">{event.title}</p><p className="text-xs text-slate-500">{formatExamDate(event.date_start,language)} – {formatExamDate(event.date_end,language)} · {event.status}</p></div>{event.status==='DRAFT'&&<div className="flex gap-2"><button type="button" disabled={busy} onClick={()=>{setDraft(event);setMessage('');}} className="rounded-lg border px-3 py-2 text-sm"><T>Edit</T></button><button type="button" disabled={busy} onClick={()=>void archive(event)} className="rounded-lg border text-red-800 px-3 py-2 text-sm"><T>Arsipkan</T></button></div>}</div>)}
+      {events.slice(0,100).map(event=><div key={event.id} className="rounded-xl border p-3 flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><p className="font-semibold break-words">{event.title}</p><p className="text-xs text-slate-500">{formatExamDate(event.date_start,language)} – {formatExamDate(event.date_end,language)} · {event.status}</p></div>{event.status!=='FINALIZED'&&<div className="flex gap-2"><button type="button" disabled={busy} onClick={()=>{setDraft(event);setMessage('');}} className="rounded-lg border px-3 py-2 text-sm"><T>Edit</T></button>{event.status==='DRAFT'&&<button type="button" disabled={busy} onClick={()=>void archive(event)} className="rounded-lg border text-red-800 px-3 py-2 text-sm"><T>Arsipkan</T></button>}</div>}</div>)}
       {events.length>100&&<p className="text-xs text-slate-500"><T>Menampilkan 100 periode terbaru.</T></p>}
     </>}
   </section>;

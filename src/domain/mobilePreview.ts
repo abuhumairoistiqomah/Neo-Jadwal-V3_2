@@ -12,7 +12,7 @@ const pages: readonly ActivePage[] = [
   'dashboard','ajukan-izin','lengkapi-tugas','approval-izin','approved-leave-list','action-center',
   'management-analytics','teacher-statistics','jadwal-lengkap','jadwal-kelas','jadwal-ruangan',
   'guru-pengampu-kelas','list-mapel','jam-kosong-individu','jam-kosong-semua','tabel-jam-kosong',
-  'input-pengganti','log-pengganti','statistik','rekap-guru','master-data','schedule-import',
+  'input-pengganti','log-pengganti','statistik','rekap-guru','master-data','schedule-import','schedule-dated-import','temporary-classes',
   'schedule-syaikh-import','schedule-incidental','substitute-constraints','academic-calendar',
   'operational-calendar','education-calendar','education-calendar-admin','schedule-control-center','exam-periods','exam-import','exam-dashboard','exam-supervisor-broadcast','exam-personal','exam-class','exam-room','exam-leave','exam-leave-approval','exam-badal','exam-availability','exam-log','exam-analytics','exam-committee','exam-controlling',
 ];

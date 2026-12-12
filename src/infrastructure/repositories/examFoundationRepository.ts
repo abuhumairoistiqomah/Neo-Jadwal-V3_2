@@ -14,6 +14,14 @@ export class ExamFoundationRepository {
     });
     if(error) throw new Error(error.message);
   }
+  async updatePublished(input: ExamEventDraft): Promise<void> {
+    if(!input.id||!examDraftValid(input)) throw new Error('Periode ujian tidak valid.');
+    const {error}=await requireSupabaseClient().rpc('ejadwal_update_published_exam_period_v1',{
+      p_event_id:input.id,p_title:input.title.trim(),p_date_start:input.date_start,p_date_end:input.date_end,p_expected_updated_at:input.updated_at,p_reviewed:true,
+    });
+    if(error)throw new Error(error.message);
+  }
+
 }
 
 // EX01B: scoped exam summary and atomic normalized draft write contract for EX02A.

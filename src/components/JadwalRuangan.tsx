@@ -1,3 +1,4 @@
+import { isDatedImportReason, resolveIncidentalRoom } from "../domain/schedule/effectiveSchedule";
 import { ScheduleDayFocus, ScheduleScrollHint, type ScheduleFocus } from "./ui/ScheduleDayFocus";
 import { getSchoolTodayISO } from "../domain/date";
 import { datedInstructionOverridesCalendar } from "../domain/schedule/calendarPriority";
@@ -273,16 +274,9 @@ export function JadwalRuangan({
         if (matchingIncidental) {
           pairedIncidentalIds.add(matchingIncidental.id);
 
-          const incRawRoom = (matchingIncidental.ruangan || "").trim();
-          let effectiveRoomId: string | null = null;
-
-          if (incRawRoom) {
-            effectiveRoomId = matchRoomId(incRawRoom, masterRuangan);
-            if (!effectiveRoomId) unmappedIds.add(incRawRoom);
-          } else {
-            // Inherit master room if incidental room is empty
-            effectiveRoomId = matchRoomId(rawRoom, masterRuangan);
-          }
+          const incRawRoom = resolveIncidentalRoom(matchingIncidental, rawRoom);
+          const effectiveRoomId = incRawRoom ? matchRoomId(incRawRoom, masterRuangan) : null;
+          if (incRawRoom && !effectiveRoomId) unmappedIds.add(incRawRoom);
 
           // If effective room matches selected room, add to grid!
           if (effectiveRoomId === selectedRoomId) {
@@ -300,7 +294,7 @@ export function JadwalRuangan({
               selesai: matchingIncidental.selesai || s.selesai,
               source: "Insidental",
               tipe_insidental: matchingIncidental.tipe_insidental || "Perubahan Jadwal",
-              alasan: matchingIncidental.alasan || matchingIncidental.keterangan_khusus || "",
+              alasan: isDatedImportReason(matchingIncidental.alasan) ? "" : matchingIncidental.alasan || matchingIncidental.keterangan_khusus || "",
               kelasgabung: matchingIncidental.kelasgabung !== undefined && matchingIncidental.kelasgabung !== null && String(matchingIncidental.kelasgabung).trim() !== "" ? matchingIncidental.kelasgabung : s.kelasgabung,
               isOverride: true
             });
@@ -362,7 +356,7 @@ export function JadwalRuangan({
             selesai: inc.selesai || "",
             source: "Insidental",
             tipe_insidental: inc.tipe_insidental || "Jadwal Tambahan",
-            alasan: inc.alasan || inc.keterangan_khusus || "",
+            alasan: isDatedImportReason(inc.alasan) ? "" : inc.alasan || inc.keterangan_khusus || "",
             kelasgabung: inc.kelasgabung,
             isOverride: true
           });

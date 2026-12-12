@@ -44,7 +44,7 @@ export function dutyOverlaps(a: Pick<DutyTransfer,'period'|'start'|'end'>, b: Pi
 }
 
 export function isAssistingOnNonQuran(row: ScheduleItem, teacherName: string, teacher?: Teacher): boolean {
-  if (!hasTeacher(row, teacherName) || isAlQuranOrTahsin(row.mapel)) return false;
+  if (!hasTeacher(row, teacherName) || row.temporaryClass || isAlQuranOrTahsin(row.mapel)) return false;
   const isFirst = key(row.guru1) === key(teacherName);
   if (teacher && checkIsITBA(teacher)) {
     const sub = key(row.mapel);

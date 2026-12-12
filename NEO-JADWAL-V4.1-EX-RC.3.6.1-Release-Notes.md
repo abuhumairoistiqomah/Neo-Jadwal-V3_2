@@ -1,0 +1,31 @@
+# NEO JADWAL V4.1 — EX-RC.3.6.1
+## Clean dated schedules & reversible blank overwrite
+Baseline: EX-RC.3.6 PERSONAL. Hotfix for the two screenshots on 11 Dec 2026.
+
+### Behavior
+- Public teacher weekly view, dated class/dashboard view, and room schedule no longer display the generated import reason `Impor Jadwal • DATED-IMPORT-<UUID>`. The UUID/source remain available for administrative provenance in the database/audit. Ordinary manually entered reasons are unchanged. Imported subject replacements do not inherit a stale master special note such as `Native` in the canonical effective schedule.
+- Previously generated `JP kosong — Impor Jadwal` technical markers appear as **KOSONG**, not cancelled-KBM cards, in the canonical class and teacher schedules. The room schedule remains empty. Dashboard excludes the technical marker from calendar notices. Real school closures retain their semantics.
+- Blank overwrite in the importer archives the previous active dated lesson. Three scope options: replace day (JP1–6, JP0 only if explicitly present), replace explicit JP rows in the matrix (including empty cells), replace filled cells only. Dates must be explicitly selected. In the first two modes even a completely empty class column or selected day may be cleared; the preview lists exact blank slots and confirmation is required. Outside scope is unchanged.
+- A blank is a truly empty cell, a dash (including en/em dash) or `KOSONG`. A nonblank subject without teachers is not silently deleted; the previous 1–6 teacher validation remains. Separator rows are not JP0. On 11 Dec the live template had 124 `PEMETAAN AL-QUR'AN()` cells in JP5/6: 60 Monday + 64 Tuesday. Therefore 620 entries = 496 prior lessons + 124 subject-without-teacher cells. Empty those cells if they are intended to clear slots, or assign valid teachers if they are intended to teach. The Google Sheet was not edited by this release.
+- Technical implementation: existing exact class/date/JP `academic_events` records are used as internal reversible empty-slot markers so the weekly master cannot reappear. This is intentionally not a new permanent calendar closure. An explicit new instructional incidental write releases only the matching import-generated marker using a database trigger; reimport releases markers set-wise. This design avoids changing the existing server-side calendar/availability consumers and schema. The administrative operational calendar may still expose the marker for audit/control; only schedule-facing presentation is changed. The DB is not physically deleting a master lesson or erasing history.
+- New RPC `ejadwal_publish_dated_schedule_import_v2` accepts separate filled/clear arrays in one atomic request; supports clear-only imports. Exact scope, soft archive, audit history, original role checks and conflict checks preserved. Old v1 retained for compatibility; the updated frontend calls v2. No new table, dependency, polling or new business restriction. One new trigger, bulk path skips per-row marker reconciliation.
+- Existing real calendar, exam periods, weekly master, teacher leave and badal rows are not edited by import. As before, conflicts beyond the imported batch (other work, permissions, rooms, etc.) require operational review. An empty slot can be filled through the existing Jadwal Insidental editor or reimport; no special edit from a blank teacher-week cell is added.
+
+### Install (staging first)
+1. Apply `EX-RC.3.6.1-01-Migration.sql` after RC3.6.
+2. Run the read-only verifier; all booleans should be true. Run `03` only on staging (synthetic rows, rollback).
+3. Use full PERSONAL source or overlay PATCH on exact RC3.6 baseline. Run `npm ci`, `npm run lint`, `npm run build`, `npm run test:exam`, `npm run dev`. Deploy only after UAT. Migration alone does not change existing schedules; the clean presentation requires the frontend update too.
+4. Open the existing 14/15 Dec schedule; technical reasons and red import-empty cards should disappear after refresh. Reimport corrected template with desired mode. For a one-slot correction, use only explicit JP rows and intended class columns (or existing incidental editor). For whole-day replacement choose day mode; all header classes are included, not just those with a filled lesson.
+
+### Verification
+- 9 new tests pass, 44/44 focused tests pass (includes existing parser, effective-schedule and RC3.6 checks). Exam regression command's test set: 308/308 via offline TypeScript transpilation and Node test runner. 407 TS/TSX files transpiled with no syntax errors; strict typecheck of affected domain files PASS.
+- Full test command via the same offline harness: 834 passed / 40 failed, compared with unmodified RC3.6 baseline 825 passed / 40 failed (same failed test identities, 9 added passes). Failures include missing project dependencies and inherited static assertions. Not a full project PASS.
+- Full project typecheck and Vite build attempted; dependencies unavailable (`react`, `lucide-react`, `vite`, types, etc.). No database connection or browser UAT. SQL contract checks only; smoke and verifier require target staging. No claims of real PostgreSQL runtime or deployment.
+
+### Release gate
+- Migration and verifier successful; staging smoke rollback successful.
+- Existing imported JP1–4 display cleanly; batch UUID hidden, real manually entered reasons still visible; genuine school closures remain red.
+- Existing JP5–6 display empty (no old master teacher workload or red cancellation card). Test Jadwal Pribadi, Jadwal Kelas, Dashboard, Jadwal Ruangan and Jam Kosong.
+- Reimport a filled lesson -> blank, blank -> filled, and clear-only selected class/day. Test filled-only and explicit matrix scopes; other date/class/JP unchanged. No duplicate effective assignments. Manual new dated lesson on formerly empty JP succeeds; generated marker becomes INACTIVE; real calendar events unaffected.
+- Reimport corrected 14–15 Dec matrix with only the intended dates. Expected 496 filled plus 248 cleared for all 62 classes over JP1–6 if all JP5/6 are blank; no dummy teacher or mapel. Confirm master before and after, preserve old audit and permissions.
+- Run actual typecheck/build and browser UAT before production.

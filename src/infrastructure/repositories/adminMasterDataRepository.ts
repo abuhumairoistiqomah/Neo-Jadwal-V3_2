@@ -106,7 +106,7 @@ export class AdminMasterDataRepository {
     if (roomResult.error) throw roomResult.error;
     return {
       teachers: (teacherResult.data || []) as AdminTeacherRow[],
-      classes: (classResult.data || []) as AdminClassRow[],
+      classes: (classResult.data || []).filter((c:any)=>!c.active_from&&!c.active_until) as AdminClassRow[],
       rooms: (roomResult.data || []) as AdminRoomRow[],
     };
   }

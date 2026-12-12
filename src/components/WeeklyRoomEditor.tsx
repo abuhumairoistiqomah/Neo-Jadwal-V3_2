@@ -1,3 +1,4 @@
+import {classAvailableOn} from "../domain/schedule/temporaryClasses";
 import React, { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRightLeft, Loader2, Plus, Save, X } from "lucide-react";
 import type { JadwalInsidentalItem, KalenderAkademikItem, MasterRuanganItem, ScheduleItem } from "../domain/models";
@@ -139,7 +140,7 @@ export const WeeklyRoomEditor: React.FC<Props> = ({
   const targetOccupied = rows.filter((row) => matchRoomId(row.ruangan, rooms) === targetRoomId
     && !(mode === "MOVE" && groupClasses.has(normalizeImportKey(row.kelas))));
   const classesWithSession = new Set(rows.map((row) => normalizeImportKey(row.kelas)));
-  const availableExtraClasses = context?.classes.filter((cls) => cls.is_active !== false && ![cls.display_name, cls.code].some((name) => classesWithSession.has(normalizeImportKey(name)))) || [];
+  const availableExtraClasses = context?.classes.filter((cls) => classAvailableOn(cls,date) && ![cls.display_name, cls.code].some((name) => classesWithSession.has(normalizeImportKey(name)))) || [];
 
   const save = async () => {
     if (!authorized || !context) return;

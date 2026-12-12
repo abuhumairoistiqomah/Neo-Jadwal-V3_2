@@ -51,6 +51,8 @@ const LeaveApprovalAdmin = lazy(() => import("./components/LeaveApprovalAdmin").
 const ApprovedLeaveMaintenanceAdmin = lazy(() => import("./components/ApprovedLeaveMaintenanceAdmin").then(m => ({ default: m.ApprovedLeaveMaintenanceAdmin })));
 const LateTaskCompletion = lazy(() => import("./components/LateTaskCompletion").then(m => ({ default: m.LateTaskCompletion })));
 const AdminMasterData = lazy(() => import("./components/AdminMasterData").then(m => ({ default: m.AdminMasterData })));
+const TemporaryClassAdmin = lazy(() => import("./components/TemporaryClassAdmin").then(m => ({ default: m.TemporaryClassAdmin })));
+const DatedScheduleImporter = lazy(() => import("./components/DatedScheduleImporter").then(m => ({ default: m.DatedScheduleImporter })));
 const ScheduleMassImporter = lazy(() => import("./components/ScheduleMassImporter").then(m => ({ default: m.ScheduleMassImporter })));
 const SyaikhScheduleMassImporter = lazy(() => import("./components/SyaikhScheduleMassImporter").then(m => ({ default: m.SyaikhScheduleMassImporter })));
 const ScheduleQuickEditor = lazy(() => import("./components/ScheduleQuickEditor").then(m => ({ default: m.ScheduleQuickEditor })));
@@ -96,6 +98,7 @@ export default function App() {
   const [teachers, setTeachers] = useState<Teacher[]>([]);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [logs, setLogs] = useState<LogIzinItem[]>([]);
+  const [temporaryClasses, setTemporaryClasses] = useState<import("./domain/schedule/temporaryClasses").TemporaryClass[]>([]);
   const [jadwalInsidental, setJadwalInsidental] = useState<JadwalInsidentalItem[]>([]);
 
   const [masterRuangan, setMasterRuangan] = useState<MasterRuanganItem[]>([]);
@@ -114,7 +117,10 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("db_is_admin", isAdmin ? "true" : "false");
   }, [isAdmin]);
-  const [activePage, setActivePage] = useState<ActivePage>(() => previewPage(window.location.search));
+  const [activePage, setActivePageRaw] = useState<ActivePage>(() => previewPage(window.location.search));
+  const weeklyDraftDirty = useRef(false);
+  const setWeeklyDraftDirty = React.useCallback((dirty:boolean)=>{weeklyDraftDirty.current=dirty},[]);
+  const setActivePage = React.useCallback((page:ActivePage)=>{if(weeklyDraftDirty.current){if(page==="tabel-jam-kosong")return;if(!window.confirm("Ada draf Multi Edit belum disimpan. Tinggalkan halaman?"))return;}weeklyDraftDirty.current=false;setActivePageRaw(page)},[]);
   const [examMode, setExamMode] = useState(() => isExamPage(previewPage(window.location.search)) || previewPage(window.location.search) === "exam-leave");
   const [examEvents, setExamEvents] = useState<PublicExamEvent[]>([]);
   const [contextReady, setContextReady] = useState(false);
@@ -130,6 +136,8 @@ export default function App() {
   const needsRegular = !examMode && !examAdminPage && activePage !== "exam-leave";
   const switchContext = (next: boolean) => {
     if (examMode === next && !examAdminPage) return;
+    if (weeklyDraftDirty.current && !window.confirm("Buang draf Multi Edit?")) return;
+    weeklyDraftDirty.current=false;
     if (!window.confirm(t("Beralih mode? Pastikan perubahan sudah disimpan."))) return;
     manualContext.current = {date:getSchoolTodayISO(),mode:next?"exam":"regular"};
     if (!next) setSnapshotLoading(true);
@@ -150,7 +158,7 @@ export default function App() {
   };
   const [staffWorkspace, setStaffWorkspace] = useState<"management" | "teacher">("management");
   useEffect(() => { setStaffWorkspace("management"); }, [isAdmin]);
-  const [scheduleEditorState, setScheduleEditorState] = useState<{ items: ScheduleItem[]; initialDate?: string } | null>(null);
+  const [scheduleEditorState, setScheduleEditorState] = useState<{ items: ScheduleItem[]; initialDate?: string; datedOnly?: boolean } | null>(null);
   const [schoolToday, setSchoolToday] = useState<string>(() => getSchoolTodayISO());
   useEffect(() => {
     if (isExamCommittee || !contextReady || contextError || (activePage !== "dashboard" && activePage !== "exam-dashboard")) return;
@@ -276,6 +284,7 @@ export default function App() {
     setSchedules(snapshot.schedules);
     setLogs(snapshot.logs);
     setJadwalInsidental(snapshot.jadwalInsidental);
+    setTemporaryClasses(snapshot.temporaryClasses || []);
     setMasterRuangan(snapshot.masterRuangan);
     setKalenderAkademik(snapshot.kalenderAkademik);
   };
@@ -289,6 +298,7 @@ export default function App() {
     setSchedules([]);
     setLogs([]);
     setJadwalInsidental([]);
+    setTemporaryClasses([]);
     setMasterRuangan([]);
     setKalenderAkademik([]);
   };
@@ -603,6 +613,8 @@ export default function App() {
     { id: "statistik", label: "Statistik Badal (Legacy)", icon: BarChart2, adminOnly: true },
 
     { id: "master-data", label: "Master Data", icon: Database, adminOnly: true, section: "Data & Impor" },
+    { id: "temporary-classes", label: "Kelas Sementara", icon: GraduationCap, adminOnly: true },
+    { id: "schedule-dated-import", label: "Impor Jadwal", icon: FileUp, adminOnly: true },
     { id: "schedule-import", label: "Import Jadwal Massal", icon: FileUp, adminOnly: true },
     { id: "schedule-syaikh-import", label: "Import Jadwal Syaikh", icon: Upload, adminOnly: true },
 
@@ -937,7 +949,7 @@ export default function App() {
             {/* Supabase is the ONLY live schedule database, regardless of Admin Mode. */}
             <button
               id="header-refresh-supabase-btn"
-              onClick={() => { void reloadExamContext(); if(needsRegular) void (isAdmin ? refreshFromSupabase() : refreshPublicSupabase(true)).catch(() => {}); else if(!examAdminPage) setExamRefresh(v=>v+1); }}
+              onClick={() => { if(weeklyDraftDirty.current){window.alert("Simpan atau batalkan draf Multi Edit terlebih dahulu.");return;} void reloadExamContext(); if(needsRegular) void (isAdmin ? refreshFromSupabase() : refreshPublicSupabase(true)).catch(() => {}); else if(!examAdminPage) setExamRefresh(v=>v+1); }}
               disabled={(needsRegular && snapshotLoading)||examAdminPage}
               className="flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 sm:px-3 sm:py-2 rounded-lg bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-700 border border-emerald-200 shadow-xs transition-all"
               title={t(examAdminPage ? "Gunakan Muat Ulang Data pada panel ujian." : "Segarkan jadwal langsung dari Supabase")}
@@ -1039,6 +1051,7 @@ export default function App() {
             )}
             {activePage === "dashboard" && (!isAdmin || staffWorkspace === "teacher") && (
               <Dashboard 
+                temporaryClasses={temporaryClasses}
                 calendarAuthEpoch={calendarAuthEpoch}
                 schoolToday={schoolToday}
                 missingTaskCount={missingTeacherTaskCount}
@@ -1052,7 +1065,7 @@ export default function App() {
                 selectedTeacher={selectedTeacher}
                 setSelectedTeacher={setSelectedTeacher}
                 isAdmin={isAdmin}
-                onEditSchedule={(items, options) => setScheduleEditorState({ items, initialDate: options?.initialDate })}
+                onEditSchedule={(items, options) => setScheduleEditorState({ items, initialDate: options?.initialDate, datedOnly: options?.datedOnly })}
                 setPage={setActivePage}
               />
             )}
@@ -1163,6 +1176,8 @@ export default function App() {
 
             {activePage === "jadwal-lengkap" && (
               <JadwalLengkap 
+                isAdmin={isAdmin}
+                onEditSchedule={(items, options) => setScheduleEditorState({ items, ...options })}
                 teachers={teachers}
                 schedules={schedules}
                 masterRuangan={masterRuangan}
@@ -1178,6 +1193,7 @@ export default function App() {
 
             {activePage === "jadwal-kelas" && (
               <JadwalKelas 
+                temporaryClasses={temporaryClasses}
                 teachers={teachers}
                 schedules={schedules}
                 masterRuangan={masterRuangan}
@@ -1186,7 +1202,7 @@ export default function App() {
                 logs={logs}
                 schoolToday={schoolToday}
                 isAdmin={isAdmin}
-                onEditSchedule={(items, options) => setScheduleEditorState({ items, initialDate: options?.initialDate })}
+                onEditSchedule={(items, options) => setScheduleEditorState({ items, initialDate: options?.initialDate, datedOnly: options?.datedOnly })}
                 onBack={() => setActivePage("dashboard")}
               />
             )}
@@ -1235,6 +1251,9 @@ export default function App() {
                 <TabelJamKosong 
                   teachers={teachers}
                   schedules={schedules}
+                  effectiveSnapshot={{teachers,schedules,logs,jadwalInsidental,kalenderAkademik,masterRuangan}}
+                  today={schoolToday} canEdit={isAdmin} onDirty={setWeeklyDraftDirty}
+                  onSaved={async()=>{await refreshFromSupabase();}}
                   onBack={() => setActivePage("dashboard")}
                 />
               ) : (
@@ -1279,6 +1298,8 @@ export default function App() {
               )
             )}
 
+            {activePage === "temporary-classes" && (isAdmin ? <TemporaryClassAdmin today={schoolToday} classes={temporaryClasses} incidentals={jadwalInsidental} onBack={()=>setActivePage("dashboard")} onSaved={async()=>{await refreshFromSupabase();}}/> : <AdminOnlyFallback onBack={()=>setActivePage("dashboard")}/>)}
+            {activePage === "schedule-dated-import" && (isAdmin ? <DatedScheduleImporter currentSchedules={schedules} onBack={()=>setActivePage("dashboard")} onPublished={async()=>{await refreshFromSupabase();}}/> : <AdminOnlyFallback onBack={()=>setActivePage("dashboard")}/>)}
             {activePage === "schedule-import" && (
               isAdmin ? (
                 <ScheduleMassImporter
@@ -1309,6 +1330,7 @@ export default function App() {
             {activePage === "schedule-incidental" && (
               isAdmin ? (
                 <IncidentalScheduleAdmin
+                  onEditSchedule={(items, options) => setScheduleEditorState({ items, ...options })}
                   schedules={schedules}
                   incidentals={jadwalInsidental}
                   logs={logs}
@@ -1476,6 +1498,7 @@ export default function App() {
           logs={logs}
           kalenderAkademik={kalenderAkademik}
           initialDate={scheduleEditorState.initialDate}
+          datedOnly={scheduleEditorState.datedOnly}
           onClose={() => setScheduleEditorState(null)}
           onSaved={async () => { await refreshFromSupabase(); }}
         />

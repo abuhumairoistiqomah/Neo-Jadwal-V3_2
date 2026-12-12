@@ -7,22 +7,34 @@ import {
   BookOpen, Clock, AlertCircle, Sparkles
 } from "lucide-react";
 
+import { defaultFreePeriodSort, sortFreePeriodTeachers, toggleFreePeriodSort, type FreePeriodSortKey } from "../domain/schedule/freePeriodSort";
+import { FreePeriodSortHeader } from "./ui/FreePeriodSortHeader";
+import { WeeklyEffectiveEditor } from "./WeeklyEffectiveEditor";
+import type { ScheduleDataSnapshot } from "../infrastructure/repositories/scheduleRepository";
 import { T } from '../i18n/LanguageProvider';
 
 interface TabelJamKosongProps {
   teachers: Teacher[];
   schedules: ScheduleItem[];
   onBack: () => void;
+  effectiveSnapshot?: ScheduleDataSnapshot;
+  today?: string;
+  canEdit?: boolean;
+  onSaved?: () => Promise<void>;
+  onDirty?: (dirty:boolean)=>void;
 }
 
 
 export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
   teachers,
   schedules,
-  onBack,
+  onBack,effectiveSnapshot,today,canEdit,onSaved,onDirty,
 }) => {
+  const [effective,setEffective]=useState(false);
   const [selectedDay, setSelectedDay] = useState<typeof HARI_LIST[number]>("Senin");
   const [searchQuery, setSearchQuery] = useState("");
+  const [sort, setSort] = useState(defaultFreePeriodSort);
+  const onSort = (key: FreePeriodSortKey) => setSort(current => toggleFreePeriodSort(current, key));
 
   // Filter teachers based on search query
   const filteredTeachers = useMemo(() => {
@@ -79,6 +91,9 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
     return map;
   }, [teachers, schedules, selectedDay]);
 
+  const sortedTeachers = useMemo(() => sortFreePeriodTeachers(filteredTeachers, sort, (teacher, jp) =>
+    (teachingStatusMap[teacher.nama]?.[jp] || []).map(item => item.kelas)), [filteredTeachers, sort, teachingStatusMap]);
+
   // Compute statistics for the selected day
   const stats = useMemo(() => {
     let totalFreeSlots = 0;
@@ -103,6 +118,7 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
     };
   }, [teachers, teachingStatusMap]);
 
+  if(effective && effectiveSnapshot) return <WeeklyEffectiveEditor snapshot={effectiveSnapshot} today={today} canEdit={canEdit} onSaved={onSaved} onDirty={onDirty} onNormal={()=>setEffective(false)}/>;
   return (
     <div className="neo-schedule-page space-y-5">
       {/* Header Back & Action Buttons */}
@@ -119,6 +135,7 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
         <span className="text-sm font-medium text-gray-400">Peta Ketersediaan Guru Berdasarkan Jam Pelajaran</span>
       </div>
 
+      {effectiveSnapshot && <div className="flex gap-2"><button aria-pressed="true" className="rounded-lg bg-indigo-700 text-white px-3 py-2">Jadwal Normal</button><button className="border rounded-lg px-3 py-2" onClick={()=>setEffective(true)}>Jadwal Efektif — Minggu Ini</button></div>}
       {/* Main Container */}
       <div className="neo-schedule-surface bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
         
@@ -243,17 +260,17 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
             <thead>
               <tr className="bg-gray-50 border-b border-gray-100 text-xs font-bold text-gray-500 uppercase tracking-wider">
                 <th id="th-empty-no" className="p-4 text-center w-12">No</th>
-                <th id="th-empty-guru" className="p-4 min-w-[200px]"><T>{"Nama Guru"}</T></th>
+                <FreePeriodSortHeader id="th-empty-guru" sort={sort} sortKey="teacher" onSort={onSort} className="p-4 min-w-[200px]"><T>{"Nama Guru"}</T></FreePeriodSortHeader>
                 {JAM_LIST.map(jam => (
-                  <th key={jam} id={`th-empty-jam-${jam}`} className="p-4 text-center min-w-[120px] border-l border-gray-100">
+                  <FreePeriodSortHeader key={jam} id={`th-empty-jam-${jam}`} sort={sort} sortKey={jam} onSort={onSort} className="p-4 text-center min-w-[120px] border-l border-gray-100">
                     <T>{"Jam Ke-"}</T>{jam}
-                  </th>
+                  </FreePeriodSortHeader>
                 ))}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {filteredTeachers.length > 0 ? (
-                filteredTeachers.map((teacher, idx) => {
+                sortedTeachers.map((teacher, idx) => {
                   const teacherSlots = teachingStatusMap[teacher.nama] || {};
 
                   return (
@@ -379,8 +396,15 @@ export const TabelJamKosong: React.FC<TabelJamKosongProps> = ({
 
         {/* MOBILE VIEW - RESPONSIVE & COMPACT */}
         <div className="block md:hidden space-y-3">
+          <div className="flex items-center gap-2 text-xs text-gray-600">
+            <label htmlFor="free-period-mobile-sort">Urutkan</label>
+            <select id="free-period-mobile-sort" className="rounded-lg border border-gray-200 bg-white p-2 flex-1" value={sort.key} onChange={e=>setSort({key:e.target.value==='teacher'?'teacher':Number(e.target.value),direction:'asc'})}>
+              <option value="teacher">Nama Guru</option>{JAM_LIST.map(jp=><option key={jp} value={jp}>Kelas pada JP {jp}</option>)}
+            </select>
+            <button type="button" className="rounded-lg border border-gray-200 px-3 py-2" onClick={()=>onSort(sort.key)}>{sort.direction==='asc'?'A–Z ↑':'Z–A ↓'}</button>
+          </div>
           {filteredTeachers.length > 0 ? (
-            filteredTeachers.map((teacher, idx) => {
+            sortedTeachers.map((teacher, idx) => {
               const teacherSlots = teachingStatusMap[teacher.nama] || {};
 
               return (

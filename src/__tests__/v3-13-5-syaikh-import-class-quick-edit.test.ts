@@ -73,7 +73,7 @@ test("V3.13.5 class timetable is wired to the same canonical ScheduleQuickEditor
   const root = process.cwd();
   const app = fs.readFileSync(path.join(root, "src/App.tsx"), "utf8");
   const page = fs.readFileSync(path.join(root, "src/components/JadwalKelas.tsx"), "utf8");
-  assert.match(app, /<JadwalKelas[\s\S]*onEditSchedule=\{\(items(?:,\s*options)?\) => setScheduleEditorState\(\{\s*items(?:,\s*initialDate:\s*options\?\.initialDate)?\s*\}\)\}/);
+  assert.match(app, /<JadwalKelas[\s\S]*onEditSchedule=\{\(items(?:,\s*options)?\) => setScheduleEditorState\(\{\s*items(?:,\s*initialDate:\s*options\?\.initialDate)?(?:,\s*datedOnly:\s*options\?\.datedOnly)?\s*\}\)\}/);
   assert.match(page, /Quick Edit — permanen atau insidental/);
   assert.match(page, /Quick Edit Jadwal/);
 });

@@ -1,0 +1,27 @@
+# NEO JADWAL V4.1 — EX-RC.3.8
+Effective Weekly Schedule & Deferred Multi Editor — staging candidate
+
+Baseline: EX-RC.3.7.1 PERSONAL. No direct database or deployment changes made.
+
+## Features
+- Tabel Jam Kosong retains its original normal view by default. Select Jadwal Efektif — Minggu Ini for the school-local current week, with previous/next week navigation and day selector. Effective rows resolve recurring schedule, dated incidentals, coverage and academic calendar using the existing domain resolver.
+- Existing staff read access is retained. Multi Edit is shown only after the authenticated ADMIN role is verified, not merely the legacy UI staff flag. RPC separately checks ADMIN.
+- Click an effective lesson to edit subject, room, clock time, scheduled teacher team, and internal reason; click an empty teacher cell to select a class and create a dated lesson. Existing class/JP identity is retained. For a wholly new slot without master time, supply both times. Empty room inherits the recurring room if one exists.
+- One outgoing and one incoming teacher with overlapping scheduled assignment triggers Smart Swap. Choose target when multiple sessions overlap. Swap uses the working draft, changes only the chosen teacher in each full session, keeps other team members and each row's room/subject/time, and preserves reason. If other fields are being edited simultaneously, stage those changes first, then swap. Badal is displayed as effective coverage, but edit targets the scheduled team, not the substitute record.
+- Apply each change only to the in-memory draft, across days within the selected week. Undo, Reset, Batal, review, search (name/subject/cluster/level), changed-teacher filter and sticky Simpan Semua available. Switching week exits the draft after confirmation. Browser unload guard and navigation/refresh guards in App. No persistence per cell. Draft not persisted across reloads.
+- Reversible blank uses existing internal dated-import marker, not a permanent calendar closure. Actual holidays retain resolver semantics. Teacher availability, leave and Badal recalculated from the draft; leave/Badal and calendar records are not deleted by edits except obsolete technical blank markers.
+- Commit sends one RPC `ejadwal_publish_weekly_draft_v1(p_changes,p_version)` across affected dates. Read versions before/after fresh snapshot on opening editor; RPC verifies matching token after acquiring date/period and table locks. Stale changes fail without mutation; reset/reopen with fresh data. Set-based archive, insert, teacher relations, marker updates and audit in one transaction. No recurring master writes. Existing public import label is retained per active prior slot; new manual reason remains private. Clear/refill across separate commits does not restore previously archived public labels automatically.
+
+## Installation / release gate
+1. Ensure EX-RC.3.7.1 migrations and HF11.3 version token infrastructure installed. Run 01 Migration on staging. Run 02 Verifier (all true), then 03 staging-only smoke (rolls back). Smoke is provided, not executed here.
+2. Extract PERSONAL in development (or apply patch to exact EX-RC.3.7.1), `npm ci`, `npm run lint`, `npm run build`, `npm run test:exam`, `npm run dev`.
+3. Verify normal view, current-week effective results, previous/next week, admin-only access, edit/replace/swap/combined/team, undo/reset, clear/refill, multi-day batch, stale token rejection, rollback, guest privacy, no master change. Verify on desktop and mobile. Deploy only after staging gates pass.
+
+## Verified offline
+- Exam/EX regression 336/336 (includes 12 new tests); alpha3 schedule experience 6/6; effective-schedule domain 19/19. Total selected suites 361/361. Transpiled CommonJS test harness; explicit `.ts` imports rewritten to `.js` in temporary effective-schedule test only. Source tests unchanged.
+- Syntax transpilation 413/413 TS/TSX. Strict domain typecheck passed. Weekly editor separately checked with temporary React hook type shim; not a full project typecheck. `npm run lint` and `npm run build` attempted; project dependencies unavailable (React, Vite etc.). PostgreSQL execution, concurrency load benchmark, browser UAT not verified. No claim full suite passed.
+
+## Limits / decisions
+- Final effective teacher/class interval conflict check is frontend-side using fresh snapshot + draft; SQL checks changed rows against each other, identity/metadata, authorization, version and atomic write. SQL does NOT independently resolve every conflict against unchanged sessions, room capacity/reservations, leave constraints or exam duties. Verify operational warnings before publishing. Existing unchanged conflicts are not new blockers in UI. Actual overlapping intervals are checked, but inherited combined-session inference follows existing rules. No competence-based restriction.
+- SQL uses coarse table locks consistent with existing import pattern and conservative global cache version invalidation. Unrelated writes can invalidate a draft. No performance benchmark; possible lock contention must be tested in staging. New UI currently Indonesian; full English/Arabic localization not completed. JP 1–6 and Monday–Friday follow existing table scope.
+- Existing guest/staff display policies and previous import / Quick Edit APIs unchanged. Manual new reason not public by default. Existing reason for each swap side is retained. Room blank means inherited/not specified, not explicit room removal from master. No dependency/table added; one RPC added. No external side effects.

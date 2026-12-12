@@ -1,4 +1,5 @@
 import type { EffectiveScheduleItem } from '../schedule/effectiveSchedule';
+import { getSchoolWeekDateStrings } from '../date';
 
 /** Badal workload only: JP-0 remains an operational duty, never a teaching JP.
  * Do not reuse this predicate for Management Analytics or leave eligibility. */
@@ -93,4 +94,19 @@ export function projectBadalSlots(load: BadalWorkload, date: string,
     if (isBadalTeachingSlot(period)) result.add(`${date}|${period}`);
   }
   return result;
+}
+
+/** Both editors use the identical school-week boundary. Resolve each date once. */
+export function resolveBadalWeekRows(selectedDate: string, resolveDay: (date: string) => readonly EffectiveScheduleItem[]): EffectiveScheduleItem[] {
+  return getSchoolWeekDateStrings(selectedDate).flatMap(({dateStr}) => [...resolveDay(dateStr)]);
+}
+
+/** Human-readable evidence for the existing slot-based accounting; never count class rows. */
+export function formatBadalLoadBreakdown(load: BadalWorkload): string {
+  return `${load.jpAsli} asli, −${load.jpKalender} kal, −${load.jpIzin} izin, +${load.jpBadal} Badal = ${load.jpEfektif} JP`;
+}
+
+export function badalDailyPeriods(load: BadalWorkload, date: string): number[] {
+  return [...load.effectiveSlots].filter(key => key.startsWith(`${date}|`))
+    .map(key => Number(key.split('|')[1])).sort((a,b) => a-b);
 }

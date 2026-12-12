@@ -1,3 +1,4 @@
+import {classAvailableOn} from "../domain/schedule/temporaryClasses";
 import { IncidentalCopyPanel } from "./IncidentalCopyPanel";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CalendarPlus2, Edit3, Loader2, Plus, RefreshCw, Save, Trash2 } from "lucide-react";
@@ -9,7 +10,7 @@ import { JAM_TIME_MAP } from "../constants/schedule";
 import { timeForInput, validateDatedTimeOverride } from "../domain/schedule/datedTimeOverride";
 import { normalizeImportKey } from "../domain/scheduleImport";
 import { isClassMatch } from "../domain/class";
-import { buildEffectiveScheduleForDate } from "../domain/schedule/effectiveSchedule";
+import { buildEffectiveScheduleForDate, visibleIncidentalReason } from "../domain/schedule/effectiveSchedule";
 import { classifyRoomOccupancy } from "../domain/roomOccupancy";
 import { formatOperationalError } from "../domain/formatOperationalError";
 import { getSchoolTodayISO } from "../domain/date";
@@ -26,6 +27,7 @@ interface Props {
   kalenderAkademik?: KalenderAkademikItem[];
   onChanged: () => void | Promise<void>;
   onBack?: () => void;
+  onEditSchedule?: (items:ScheduleItem[], options:{initialDate:string;datedOnly:true})=>void;
 }
 
 function labelDate(value: string): string {
@@ -33,7 +35,7 @@ function labelDate(value: string): string {
   return y && m && d ? `${d}/${m}/${y}` : value;
 }
 
-export const IncidentalScheduleAdmin: React.FC<Props> = ({ schedules, incidentals, logs = [], kalenderAkademik = [], onChanged, onBack }) => {
+export const IncidentalScheduleAdmin: React.FC<Props> = ({ schedules, incidentals, logs = [], kalenderAkademik = [], onChanged, onBack, onEditSchedule }) => {
   const repo = useMemo(() => new ScheduleAdminRepository(), []);
   const editorRef = useRef<HTMLElement>(null);
   const copiedListRef = useRef<HTMLElement>(null);
@@ -266,7 +268,7 @@ export const IncidentalScheduleAdmin: React.FC<Props> = ({ schedules, incidental
       teacherSource.guru4, teacherSource.guru5, teacherSource.guru6].filter(Boolean).map(String);
     setTeacherIds(names.map((name) => context.teachers.find((teacher) => [teacher.full_name, teacher.short_name, teacher.legacy_name].some((candidate) => normalizeImportKey(candidate) === normalizeImportKey(name)))?.id).filter(Boolean) as string[]);
     setSpecialNote(row.keterangan_khusus || "");
-    setReason(row.alasan || "");
+    setReason(visibleIncidentalReason(row.alasan));
     setIncidentalType(row.tipe_insidental || "Perubahan Jadwal");
     requestAnimationFrame(() => editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
@@ -319,7 +321,7 @@ export const IncidentalScheduleAdmin: React.FC<Props> = ({ schedules, incidental
       <div className="flex items-center justify-between"><div><h2 className="text-lg font-black">{editingId ? "Edit Insidental" : "Tambah Insidental"}</h2><p className="text-xs text-slate-500">WAKASEK/ADMIN dapat mengatur perubahan operasional harian.</p></div>{editingId && <button onClick={resetForm} className="text-xs font-black text-slate-500">Batal Edit</button>}</div>
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <Field label="Tanggal"><input type="date" value={date} onChange={(e)=>setDate(e.target.value)} className="input"/></Field>
-        <Field label="Kelas"><SearchableSelect value={classId} onChange={setClassId} placeholder="Cari kelas..." options={[{value:"",label:"— Pilih Kelas —"}, ...(context?.classes.filter((row)=>row.is_active !== false).map((row)=>({value:row.id,label:row.display_name})) || [])]} /></Field>
+        <Field label="Kelas"><SearchableSelect value={classId} onChange={setClassId} placeholder="Cari kelas..." options={[{value:"",label:"— Pilih Kelas —"}, ...(context?.classes.filter((row)=>classAvailableOn(row,date)).map((row)=>({value:row.id,label:row.display_name})) || [])]} /></Field>
         <Field label="JP"><SearchableSelect value={String(period)} onChange={(next)=>setPeriod(Number(next))} placeholder="Cari JP..." options={[0,1,2,3,4,5,6].map((jp)=>({value:String(jp),label:jp===0?"JP-0 Homeroom":`JP ${jp}`}))} /></Field>
         <Field label="Jenis (otomatis)"><div className="input flex items-center bg-slate-50 font-bold text-indigo-700">{kind === "OVERRIDE" ? "Timpa Jadwal Normal" : "Tambah Sesi di Slot Kosong"}</div></Field>
         <Field label="Mata Pelajaran"><input value={subject} onChange={(e)=>setSubject(e.target.value)} className="input"/></Field>
@@ -378,7 +380,7 @@ export const IncidentalScheduleAdmin: React.FC<Props> = ({ schedules, incidental
           </label>
         </div>
       </div>
-      <div className="space-y-3 p-5">{displayedIncidentals.length===0?<div className="py-8 text-center text-sm text-slate-400">{copiedIncidentalIds.length > 0 ? "Salinan sudah disimpan, tetapi belum muncul di snapshot. Klik Muat Ulang Data." : pastIncidentalCount > 0 && !showPastIncidentals ? "Tidak ada jadwal insidental hari ini atau mendatang. Centang ‘Lihat yang sudah lewat’ untuk melihat histori." : "Belum ada jadwal insidental."}</div>:displayedIncidentals.map((row)=><div key={row.id} className="flex flex-col gap-3 rounded-2xl border border-violet-100 bg-violet-50/30 p-4 lg:flex-row lg:items-center lg:justify-between"><div><div className="flex flex-wrap items-center gap-2"><span className="font-black text-slate-900">{row.kelas}</span><span className="rounded-lg bg-violet-100 px-2 py-1 text-[10px] font-black text-violet-800">{row.kind || "OVERRIDE"}</span></div><div className="mt-1 text-sm font-semibold text-slate-700">{labelDate(row.tanggal)} • JP {row.jam_ke}{row.mulai && row.selesai ? ` (${timeForInput(row.mulai)}–${timeForInput(row.selesai)})` : ""} • {row.mapel}{["ya","iya","combined"].includes(normalizeImportKey(row.kelasgabung)) ? " • Kelas Gabung" : ""}</div><div className="mt-1 text-xs text-slate-500">{[row.guru1,row.guru2,row.guru3,row.guru4,row.guru5,row.guru6].filter(Boolean).join(" / ") || "Tanpa guru"}{row.alasan?` • ${row.alasan}`:""}</div></div><div className="flex gap-2"><button onClick={()=>startEdit(row)} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black"><Edit3 className="w-4 h-4"/> Edit</button><button onClick={()=>void remove(row)} className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-black text-rose-700"><Trash2 className="w-4 h-4"/> <T>{"Hapus"}</T></button></div></div>)}</div></section>
+      <div className="space-y-3 p-5">{displayedIncidentals.length===0?<div className="py-8 text-center text-sm text-slate-400">{copiedIncidentalIds.length > 0 ? "Salinan sudah disimpan, tetapi belum muncul di snapshot. Klik Muat Ulang Data." : pastIncidentalCount > 0 && !showPastIncidentals ? "Tidak ada jadwal insidental hari ini atau mendatang. Centang ‘Lihat yang sudah lewat’ untuk melihat histori." : "Belum ada jadwal insidental."}</div>:displayedIncidentals.map((row)=><div key={row.id} className="flex flex-col gap-3 rounded-2xl border border-violet-100 bg-violet-50/30 p-4 lg:flex-row lg:items-center lg:justify-between"><div><div className="flex flex-wrap items-center gap-2"><span className="font-black text-slate-900">{row.kelas}</span><span className="rounded-lg bg-violet-100 px-2 py-1 text-[10px] font-black text-violet-800">{row.kind || "OVERRIDE"}</span></div><div className="mt-1 text-sm font-semibold text-slate-700">{labelDate(row.tanggal)} • JP {row.jam_ke}{row.mulai && row.selesai ? ` (${timeForInput(row.mulai)}–${timeForInput(row.selesai)})` : ""} • {row.mapel}{["ya","iya","combined"].includes(normalizeImportKey(row.kelasgabung)) ? " • Kelas Gabung" : ""}</div><div className="mt-1 text-xs text-slate-500">{[row.guru1,row.guru2,row.guru3,row.guru4,row.guru5,row.guru6].filter(Boolean).join(" / ") || "Tanpa guru"}{visibleIncidentalReason(row.alasan)?` • ${visibleIncidentalReason(row.alasan)}`:""}</div></div><div className="flex gap-2"><button onClick={()=>{const effective=buildEffectiveScheduleForDate({date:row.tanggal,schedules,jadwalInsidental:incidentals,logs,kalenderAkademik}).find(r=>r.incidentalId===row.id && r.isActive);if(effective&&onEditSchedule)onEditSchedule([effective],{initialDate:row.tanggal,datedOnly:true});else startEdit(row);}} className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-black"><Edit3 className="w-4 h-4"/> Edit</button><button onClick={()=>void remove(row)} className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-black text-rose-700"><Trash2 className="w-4 h-4"/> <T>{"Hapus"}</T></button></div></div>)}</div></section>
     <style>{`.input{width:100%;border:1px solid #e2e8f0;border-radius:.75rem;padding:.65rem .8rem;font-size:.875rem;background:white;outline:none}.input:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,246,.1)}`}</style>
   </div>;
 };
