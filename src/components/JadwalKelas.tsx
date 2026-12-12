@@ -17,6 +17,7 @@ import { T, useLanguage } from '../i18n/LanguageProvider';
 import { displaySchoolWeekRange } from '../i18n/translations';
 
 import {visibleTemporaryClasses,classAvailableOn,type TemporaryClass} from "../domain/schedule/temporaryClasses";
+import { orderClassScheduleOptions } from "../domain/schedule/classScheduleOptions";
 
 interface JadwalKelasProps {
   temporaryClasses?: TemporaryClass[];
@@ -365,8 +366,8 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
   // Get all unique classes from schedule
   const uniqueClasses = useMemo(() => {
     const classes = schedules.map(s => (s.kelas || "").trim()).filter(Boolean);
-    if(scheduleViewMode!=="MASTER") classes.push(...visibleTemporaryClasses(temporaryClasses,schoolWeekDates.map(d=>d.dateStr)).filter(c=>weekOffset!==0||showPastTemporary||c.active_until>=referenceSchoolDay).map(c=>c.display_name));
-    return [...new Set(classes)].sort();
+    const visible = scheduleViewMode === "MASTER" ? [] : visibleTemporaryClasses(temporaryClasses,schoolWeekDates.map(d=>d.dateStr)).filter(c=>weekOffset!==0||showPastTemporary||c.active_until>=referenceSchoolDay).map(c=>c.display_name);
+    return orderClassScheduleOptions(classes, visible);
   }, [schedules,temporaryClasses,schoolWeekDates,scheduleViewMode,weekOffset,showPastTemporary,referenceSchoolDay]);
   useEffect(()=>{if(selectedClass&&!uniqueClasses.includes(selectedClass)){setSelectedClass("");setSearchQuery("");}},[selectedClass,uniqueClasses]);
 
