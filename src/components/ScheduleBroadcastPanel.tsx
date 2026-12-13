@@ -12,8 +12,8 @@ const errorText=(e:unknown)=>getErrorMessage(e,'Gagal memproses BC. Silakan coba
 const emptyDraft=():BroadcastDraft=>({body:'',expires_on:getSchoolTodayISO(),enabled:true,class_ids:[]});
 
 /** Public reader. Never uses admin list; fail closed if lookup fails. */
-export function ScheduleBroadcastShare({schedule,filename,revision}:{
- schedule:ParentSchedule;filename:string;revision:number;
+export function ScheduleBroadcastShare({schedule,filename,revision,simple=false}:{
+ schedule:ParentSchedule;filename:string;revision:number;simple?:boolean;
  // Compatibility with projects lacking React JSX IntrinsicAttributes. React consumes key; do not read or forward it.
  key?: string | number;
 }){
@@ -22,6 +22,7 @@ export function ScheduleBroadcastShare({schedule,filename,revision}:{
  const [selected,setSelected]=useState(''),[reload,setReload]=useState(0);
  const [prepared,setPrepared]=useState<{key:string;file:File}|null>(null),[imageError,setImageError]=useState('');
  const [retryImage,setRetryImage]=useState(0),[notice,setNotice]=useState(''),[sharing,setSharing]=useState(false);
+ const [failedNativeKey,setFailedNativeKey]=useState('');
  useEffect(()=>{
   let cancelled=false,request=0;
   const load=async()=>{const n=++request;try{const result=await readClassBroadcasts(schedule.className);if(!cancelled&&n===request){setRows(result);setLookupError('');setReady(true);}}
@@ -33,7 +34,7 @@ export function ScheduleBroadcastShare({schedule,filename,revision}:{
   return()=>{cancelled=true;window.clearInterval(timer);window.removeEventListener('focus',focus);document.removeEventListener('visibilitychange',focus);};
  },[schedule.className,revision,reload]);
  const active=activeBroadcasts(rows);
- const chosen=active.find(b=>b.id===selected)??active[0];
+ const chosen=simple?active[0]:(active.find(b=>b.id===selected)??active[0]);
  const caption=chosen?renderBroadcast(chosen.body,schedule):'';
  // Stable key means unrelated re-renders do not restart rasterization. Any schedule edit invalidates the old file.
  const key=JSON.stringify({schedule,filename});
@@ -56,10 +57,33 @@ export function ScheduleBroadcastShare({schedule,filename,revision}:{
   if(!validNow()||!shareData||!supported||sharing){setNotice('BC atau gambar belum tersedia. Muat ulang BC jika diperlukan.');return;}
   // Call synchronously from the click. Never await PNG generation or network before navigator.share.
   setSharing(true);setNotice('');
-  try{void navigator.share(shareData).then(()=>setNotice('Menu berbagi selesai. Pastikan gambar dan BC tampil di WhatsApp sebelum menekan Kirim.')).catch(e=>{if(e?.name!=='AbortError')setNotice('Perangkat gagal berbagi gambar + BC. Gunakan Unduh PNG dan Salin BC di bawah.');}).finally(()=>setSharing(false));}
-  catch{setSharing(false);setNotice('Menu berbagi tidak tersedia. Gunakan cara manual.');}
+  try{void navigator.share(shareData).then(()=>setNotice(simple?'Periksa gambar dan BC di WhatsApp sebelum mengirim.':'Menu berbagi selesai. Pastikan gambar dan BC tampil di WhatsApp sebelum menekan Kirim.')).catch(e=>{if(e?.name!=='AbortError'){setFailedNativeKey(key);setNotice(simple?'Berbagi langsung gagal. Tekan tombol sekali lagi untuk membuka WhatsApp dan mengunduh gambar.':'Perangkat gagal berbagi gambar + BC. Gunakan Unduh PNG dan Salin BC di bawah.');}}).finally(()=>setSharing(false));}
+  catch{setSharing(false);setFailedNativeKey(key);setNotice(simple?'Tekan tombol sekali lagi untuk membuka WhatsApp dan mengunduh gambar.':'Menu berbagi tidak tersedia. Gunakan cara manual.');}
  };
  const copy=async()=>{if(!validNow())return;try{await navigator.clipboard.writeText(caption);setNotice('BC disalin. Tempel sebagai caption gambar di WhatsApp.');}catch{setNotice('Clipboard tidak tersedia. Pilih dan salin teks BC dari preview.');}};
+ // One teacher-facing action. A native share target cannot be preselected by a website.
+ // If files cannot be shared, open WhatsApp with the text and download the same prepared PNG.
+ const shareSimple=()=>{
+  if(sharing)return;
+  if(!validNow()){setRows(old=>activeBroadcasts(old));setNotice('BC tidak tersedia.');return;}
+  if(!file){if(imageError){setRetryImage(v=>v+1);setNotice('');}return;}
+  if(supported&&failedNativeKey!==key){share();return;}
+  try{
+   downloadParentPngFile(file);
+   const link=document.createElement('a');link.href=`https://wa.me/?text=${encodeURIComponent(caption)}`;
+   link.target='_blank';link.rel='noopener noreferrer';document.body.appendChild(link);link.click();link.remove();
+   setNotice('Unduhan gambar dimulai. Pilih grup WhatsApp lalu lampirkan gambar yang diunduh.');
+  }catch(e){setNotice(errorText(e));}
+ };
+ if(simple){
+  const label=!ready?'Memeriksa BC…':!chosen?'BC tidak tersedia':sharing?'Membuka menu berbagi…':!file?(imageError?'Coba lagi — Share BC':'Menyiapkan gambar…'):'Share BC ke Orang Tua';
+  return <section className="space-y-1" data-export-ignore="true">
+   <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:bg-slate-200 disabled:text-slate-500" disabled={!ready||!chosen||sharing||(!file&&!imageError)} onClick={shareSimple}>{label}</button>
+   {lookupError&&<p className="text-xs text-slate-600" role="status">BC belum dapat diperiksa. Sistem mencoba lagi otomatis.</p>}
+   {imageError&&<p className="text-xs text-red-700" role="alert">{imageError}</p>}
+   {notice&&<p className="text-xs text-slate-600" role="status">{notice}</p>}
+  </section>;
+ }
  return <section className="mt-3 space-y-2 border-t border-blue-100 pt-3" data-export-ignore="true">
   <div className="flex flex-wrap items-center justify-between gap-2"><strong className="text-sm">Share Gambar + BC <span className="font-normal text-xs text-slate-500">(Eksperimental)</span></strong><button type="button" className={btn} onClick={()=>setReload(x=>x+1)}>Muat ulang BC</button></div>
   {!ready?<p className="text-xs" role="status">Memeriksa BC aktif…</p>:!chosen?<p className="text-sm text-slate-600" role="status">{lookupError?'BC tidak dapat diperiksa. '+lookupError:'BC tidak tersedia untuk kelas ini (belum dibuat, nonaktif, atau kedaluwarsa).'}</p>:<>
