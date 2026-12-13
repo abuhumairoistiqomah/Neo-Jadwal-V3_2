@@ -1,5 +1,6 @@
 import type { ScheduleItem, Teacher, LogIzinItem } from '../models';
 import type { EffectiveScheduleItem } from './effectiveSchedule';
+import {findMergeTargets} from './datedClassMerge';
 import { overlaps, slotKey, findSwapTargets, teacherNames } from './datedTeacherSwap';
 import { normalizeImportKey } from '../scheduleImport';
 import { sortedClassNames } from './freePeriodSort';
@@ -47,8 +48,9 @@ export function weeklyTeacherOptions(input:{teachers:Teacher[]; rows:EffectiveSc
   const removed=oldTeam.filter(n=>!proposed.includes(n));
   const added=proposed.filter(n=>!oldTeam.includes(n));
   const swap=source.length>0&&removed.length===1&&added.length===1&&added[0]===name&&findSwapTargets(source,active,name).length>0;
+  const merge=added.includes(name)&&findMergeTargets(source.length?source:target.kelas?[target]:[],active,[name]).length>0;
   const selectedElsewhere=team.some((n,i)=>i!==index&&same(n,name));
-  const label=`${name} — ${details.length?details.join(' / '):leave?'Izin':'Kosong'}${swap?' · SWAP':''}${selectedElsewhere?' · Sudah dalam tim':''}`;
+  const label=`${name} — ${details.length?details.join(' / '):leave?'Izin':'Kosong'}${swap?' · SWAP':''}${merge?' · GABUNG':''}${selectedElsewhere?' · Sudah dalam tim':''}`;
   const teacher=teachers.find(t=>same(t.nama,name));
   const key=normalizeTeacherKey(name);
   const daily=ranking.teacherDailyLoads.get(key)??emptyBadalWorkload();

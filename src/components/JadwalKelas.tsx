@@ -18,6 +18,10 @@ import { displaySchoolWeekRange } from '../i18n/translations';
 
 import {visibleTemporaryClasses,classAvailableOn,type TemporaryClass} from "../domain/schedule/temporaryClasses";
 import { orderClassScheduleOptions } from "../domain/schedule/classScheduleOptions";
+import { getAcademicCalendarEventsForDate, isWholeDayAcademicEvent, isDatedImportEmptySlot } from "../domain/calendar";
+import { ScheduleBroadcastGenerator, ScheduleBroadcastShare } from "./ScheduleBroadcastPanel";
+import { buildParentSchedule } from "../domain/schedule/parentScheduleExport";
+import { downloadParentSchedulePng, printParentSchedule } from "../infrastructure/browser/parentScheduleExport";
 
 interface JadwalKelasProps {
   temporaryClasses?: TemporaryClass[];
@@ -211,6 +215,8 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [parentExportDate,setParentExportDate] = useState("all");
+  const [broadcastRevision,setBroadcastRevision] = useState(0);
   const [scheduleViewMode, setScheduleViewMode] = useState<"MASTER" | "THIS_WEEK">("THIS_WEEK");
   const [weekOffset, setWeekOffset] = useState(0);
   const [showPastTemporary,setShowPastTemporary]=useState(false);
@@ -610,6 +616,46 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
 
   // Export an isolated, class-free clone so html2canvas never has to parse
   // Tailwind/Vite OKLCH styles from the live application document.
+  // Parent files always use the effective dated week, including when the operational master view is selected.
+  const parentDates = schoolWeekDates.filter(d => !selectedTemporary || classAvailableOn(selectedTemporary,d.dateStr));
+  const parentDate = parentDates.some(d=>d.dateStr===parentExportDate) ? parentExportDate : "all";
+  const days=parentDates.filter(d=>parentDate==="all"||d.dateStr===parentDate);
+  const parentModel=buildParentSchedule({className:selectedClass,days,week:classWeekMap,temporary:Boolean(selectedTemporary),
+        teacherName:getTeacherDisplayName,roomName:r=>getRoomDisplayName(r,masterRuangan),
+        // Match the established Friday master policy; never suppress a real dated additional session.
+        includeItem:(item,day)=>Boolean(selectedTemporary)||day!=="Jumat"||isGrade12Class||item.jam_ke<4||item.source!=="MASTER",
+        calendarOnlyDay:date=>getAcademicCalendarEventsForDate(date,selectedClass,kalenderAkademik).filter(e=>isWholeDayAcademicEvent(e)&&!isDatedImportEmptySlot(e)),
+        breaksForDay:day=>(day==="Jumat"?fridayColumns:columns).filter(c=>c.type!=="jp"&&!(day==="Jumat"&&isG12Class&&c.label==="Al-Kahfi")).map(c=>({label:c.label,timeRange:c.timeRange}))});
+  const parentFilename=`Jadwal_Orang_Tua_${selectedClass.replace(/[^a-zA-Z0-9_-]+/g,"_")}_${days[0]?.dateStr??""}${days.length>1?`_${days[days.length-1].dateStr}`:""}.png`;
+  const handleParentExport = async (format: "png" | "pdf") => {
+    if (!selectedClass || isDownloading) return;
+    if(!days.length){alert("Tidak ada tanggal aktif untuk diexport.");return;}
+    setIsDownloading(true);
+    try {
+      if(format==="pdf") printParentSchedule(parentModel);
+      else await downloadParentSchedulePng(parentModel,parentFilename);
+    } catch(error) {alert(`Gagal menyiapkan jadwal orang tua. ${getErrorMessage(error,"Silakan coba lagi.")}`);}
+    finally {setIsDownloading(false);}
+  };
+  const parentExportControls = (
+    <div className="rounded-xl border border-blue-200 bg-white p-3 space-y-2" data-export-ignore="true">
+      <div className="text-sm font-bold text-slate-800">Bagikan Jadwal ke Orang Tua</div>
+      <p className="text-xs text-slate-600">Jadwal efektif bertanggal · Layout HP · Guru aktual dan kegiatan sekolah.</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <label className="flex flex-col gap-1 text-xs font-semibold text-slate-700">Tanggal export
+          <select className="rounded-lg border border-slate-300 bg-white p-2 text-sm" value={parentDate} onChange={e=>setParentExportDate(e.target.value)}>
+            <option value="all">Semua hari dalam minggu aktif</option>
+            {parentDates.map(d=><option key={d.dateStr} value={d.dateStr}>{d.name} · {d.dateStr}</option>)}
+          </select>
+        </label>
+        <button type="button" disabled={isDownloading||!parentDates.length} onClick={()=>void handleParentExport("png")} className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{isDownloading?"Menyiapkan…":"Unduh PNG (HP)"}</button>
+        <button type="button" disabled={isDownloading||!parentDates.length} onClick={()=>void handleParentExport("pdf")} className="rounded-lg border border-blue-300 px-3 py-2 text-sm font-semibold text-blue-800 disabled:opacity-50">Cetak / PDF</button>
+      </div>
+      <p className="text-xs text-slate-500">Jika gambar mingguan terlalu panjang, pilih satu hari. Untuk kualitas asli di WhatsApp, kirim PNG sebagai dokumen.</p>
+      {days.length>0&&<ScheduleBroadcastShare key={`${selectedClass}:${broadcastRevision}`} schedule={parentModel} filename={parentFilename} revision={broadcastRevision}/>}
+    </div>
+  );
+
   const handleDownloadImage = async () => {
     const element = document.getElementById("timetable-capture-area");
     if (!(element instanceof HTMLElement)) return;
@@ -755,6 +801,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
 
         {isAdmin&&scheduleViewMode==="THIS_WEEK"&&<label className="flex items-center gap-2 text-xs text-slate-600 mb-3"><input type="checkbox" checked={showPastTemporary} onChange={e=>setShowPastTemporary(e.target.checked)}/> Tampilkan kelas sementara yang sudah berakhir dalam minggu ini</label>}
         {!selectedClass&&<div className="flex items-center gap-2 mb-3"><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v-1)}><ChevronLeft size={18}/></button><b>{weekRangeLabel}</b><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v+1)}><ChevronRight size={18}/></button></div>}
+        {selectedClass && parentExportControls}
         {selectedTemporary && scheduleViewMode==="THIS_WEEK" ? (
           <div className="space-y-4"><div className="flex items-center gap-2"><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v-1)}><ChevronLeft size={18}/></button><b>{weekRangeLabel}</b><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v+1)}><ChevronRight size={18}/></button></div><div className="flex justify-end"><button className="rounded bg-emerald-600 px-3 py-2 text-white" disabled={isDownloading} onClick={handleDownloadImage}>Unduh Jadwal Kelas (PNG)</button></div><div id="timetable-capture-area" className="space-y-3 bg-white p-4" data-export-expand-scroll="true"><h3 className="font-bold text-xl">{selectedTemporary.display_name}</h3><p className="text-sm">{selectedTemporary.active_from} – {selectedTemporary.active_until}</p>{schoolWeekDates.filter(d=>classAvailableOn(selectedTemporary,d.dateStr)).map(d=><section key={d.dateStr} className="rounded-lg border p-3"><h4 className="font-bold">{d.name} · {d.dateStr}</h4>{Object.values<ClassWeekCell>(classWeekMap[d.name] ?? {}).length===0&&<p className="text-slate-500 text-sm">Tidak ada sesi.</p>}{Object.values<ClassWeekCell>(classWeekMap[d.name] ?? {}).sort((a,b)=>a.period-b.period).map(cell=><div key={cell.period} className="border-t py-2"><b>JP {cell.period}</b>{cell.items.map(item=><div key={item.id} className="text-sm"><span>{item.mulai}–{item.selesai} · {item.mapel} · {item.effectiveTeachers.join(" / ")||"—"}{item.ruangan?` · ${getRoomDisplayName(item.ruangan,masterRuangan)}`:""}{!item.isActive?" · KBM batal":""}</span>{isAdmin&&onEditSchedule&&<button data-export-ignore="true" className="ml-2 text-blue-700 font-semibold" onClick={()=>onEditSchedule([item],{initialDate:d.dateStr,datedOnly:true})}>Edit</button>}</div>)}</div>)}</section>)}</div></div>
         ) : selectedClass ? (
@@ -1263,6 +1310,8 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
           </div>
         )}
       </div>
+
+      {isAdmin&&<ScheduleBroadcastGenerator onChanged={()=>setBroadcastRevision(v=>v+1)}/>}
 
       {/* Edit Companion Teacher Modal */}
       {editingItem && (

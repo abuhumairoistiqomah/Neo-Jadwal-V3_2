@@ -14,6 +14,11 @@ import { timeForInput, validateDatedTimeOverride } from "../domain/schedule/date
 
 import { buildEffectiveScheduleForDate, visibleIncidentalReason } from "../domain/schedule/effectiveSchedule";
 import { teacherNames, slotKey, sessionRows, findSwapTargets, replaceTeacher, overlaps } from "../domain/schedule/datedTeacherSwap";
+import { classAvailableOn } from "../domain/schedule/temporaryClasses";
+import { findMergeTargets, mergeDatedDraft } from "../domain/schedule/datedClassMerge";
+import { effectiveDraftDay, draftConflicts } from "../domain/schedule/weeklyMultiEdit";
+import { SupabaseScheduleRepository } from "../infrastructure/repositories/supabaseScheduleRepository";
+import { SupabaseScheduleVersionRepository } from "../infrastructure/repositories/supabaseScheduleVersionRepository";
 import { T } from '../i18n/LanguageProvider';
 const DAY_OPTIONS = [
   { name: "Senin", value: 1 },
@@ -82,6 +87,7 @@ export const ScheduleQuickEditor: React.FC<ScheduleQuickEditorProps> = ({ items,
   });
   const [incidentalReason, setIncidentalReason] = useState("");
   const [swapChoice, setSwapChoice] = useState(-1);
+  const [mergeChoice, setMergeChoice] = useState(-1);
   const [incidentalType, setIncidentalType] = useState("Perubahan Jadwal");
 
   useEffect(() => {
@@ -174,6 +180,10 @@ export const ScheduleQuickEditor: React.FC<ScheduleQuickEditorProps> = ({ items,
     ? (swapGroupsByTeacher.get(incoming.id)||[]) : [];
   const swapTarget=swapTargets.length===1 ? swapTargets[0] : swapTargets[swapChoice];
   const hasSwap=swapTargets.length>0;
+  const mergeNames = (context?.teachers || []).filter(t=>added.includes(t.id)).flatMap(t=>[t.full_name,t.short_name,t.legacy_name].filter(Boolean).map(String));
+  const mergeTargets = mutationMode === "INCIDENTAL" && datedSeed ? findMergeTargets(datedGroup,scheduledRows,mergeNames) : [];
+  const mergeTarget = mergeTargets.length===1 ? mergeTargets[0] : mergeTargets[mergeChoice];
+  useEffect(()=>{setSwapChoice(-1);setMergeChoice(-1);},[incidentalDate,mutationMode]);
   const sharedMasterIds = useMemo(() => mutationMode === "PERMANENT" && context
     ? matchingSharedMasterIds(allSchedules, context.teachers, {
         dayName: DAY_OPTIONS.find(option => option.value === day)?.name || "Senin", period,
@@ -244,8 +254,43 @@ export const ScheduleQuickEditor: React.FC<ScheduleQuickEditorProps> = ({ items,
       setBusy(true); await repo.swapDatedTeachers(incidentalDate,changes); await onSaved(); onClose();
     } catch(err){setError(err instanceof Error?err.message:String(err));} finally {setBusy(false);}
   };
+  const saveMerge = async () => {
+    if (!context || !mergeTarget || !datedSeed || busy) return;
+    setError(null); setBusy(true);
+    try {
+      // Read a fresh, version-guarded snapshot; never write a stale session selection.
+      const versions = new SupabaseScheduleVersionRepository();
+      const before = await versions.read();
+      const [snapshot, freshContext] = await Promise.all([new SupabaseScheduleRepository().loadSnapshot(),repo.loadContext()]);
+      const after = await versions.read();
+      if (!before || !after || JSON.stringify(before)!==JSON.stringify(after)) throw Error("Data berubah. Muat ulang jadwal dan coba kembali.");
+      const live = buildEffectiveScheduleForDate({date:incidentalDate,schedules:snapshot.schedules,jadwalInsidental:snapshot.jadwalInsidental,logs:snapshot.logs,kalenderAkademik:snapshot.kalenderAkademik}).filter(r=>r.isActive);
+      const liveSeed = live.find(r=>slotKey(r)===slotKey(datedSeed));
+      const liveTargetSeed = live.find(r=>slotKey(r)===slotKey(mergeTarget[0]));
+      if (!liveSeed || !liveTargetSeed) throw Error("Sesi berubah. Muat ulang jadwal.");
+      const source = sessionRows(liveSeed,live), target = sessionRows(liveTargetSeed,live);
+      const signature = (rows:ScheduleItem[]) => JSON.stringify(rows.map(r=>[slotKey(r),r.mapel,timeForInput(r.mulai),timeForInput(r.selesai),r.ruangan||'',parseScheduleClassMode(r.kelasgabung),teacherNames(r).map(normalizeImportKey).sort(),r.keterangan_khusus||'']).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));
+      if(signature(source)!==signature(datedGroup)||signature(target)!==signature(mergeTarget)) throw Error("Sesi berubah. Muat ulang jadwal sebelum gabung.");
+      const reasonFor=(r:ScheduleItem)=>live.find(x=>slotKey(x)===slotKey(r))?.incidentalReason||'';
+      const draft=mergeDatedDraft({},incidentalDate,source,target,reasonFor);
+      const predicted=effectiveDraftDay(incidentalDate,snapshot.schedules,snapshot.jadwalInsidental,snapshot.logs,snapshot.kalenderAkademik,draft);
+      const conflicts=draftConflicts(incidentalDate,predicted,draft);
+      const changes=Object.values(draft).map(x=>{
+        const r=x.row!; const cls=freshContext.classes.filter(c=>classAvailableOn(c,incidentalDate)&&[c.display_name,c.code].some(n=>normalizeImportKey(n)===normalizeImportKey(x.kelas)));
+        if(cls.length!==1)throw Error("Kelas belum unik: "+x.kelas);
+        const ids=teacherNames(r).map(n=>{const t=freshContext.teachers.filter(t=>t.is_active!==false&&[t.full_name,t.short_name,t.legacy_name].some(v=>normalizeImportKey(v)===normalizeImportKey(n)));if(t.length!==1)throw Error("Guru belum unik: "+n);return t[0].id;});
+        return {schedule_date:x.date,class_id:cls[0].id,period:x.period,clear:false,subject:r.mapel,start_time:r.mulai,end_time:r.selesai,teacher_ids:ids,class_mode:'COMBINED',room_id:r.ruangan||null,room_cleared:!r.ruangan?.trim(),special_note:r.keterangan_khusus||'',reason:x.reason};
+      });
+      const affected=new Set([...source,...target].map(slotKey));
+      const relevantLogs=snapshot.logs.filter(l=>l.tanggal===incidentalDate&&[...source,...target].some(r=>Number(r.jam_ke)===Number(l.jam_ke)&&(normalizeImportKey(r.kelas)===normalizeImportKey(l.kelas)||teacherNames(target[0]).some(n=>[l.guru_izin,l.guru_pengganti].some(v=>normalizeImportKey(n)===normalizeImportKey(v))))));
+      const mergedEffective=predicted.filter(r=>affected.has(slotKey(r)));
+      const actual=mergedEffective.map(r=>`${r.kelas}: ${r.effectiveTeachers.join(' / ')||'—'}`).join('\n');
+      if(!window.confirm(`Gabung ${source.map(r=>r.kelas).join(' + ')} ke ${target.map(r=>r.kelas).join(' + ')} pada ${incidentalDate} JP ${target[0].jam_ke}?\nMapel: ${target[0].mapel}\nTim terjadwal: ${teacherNames(target[0]).join(' / ')}\nRuangan: ${target[0].ruangan||'Belum ditentukan'}\nGuru efektif setelah gabung:\n${actual}\nPerubahan draf lain tidak ikut disimpan. Catatan per kelas dan histori izin/Badal tetap.${relevantLogs.length?'\nAda izin/Badal terkait; periksa guru efektif.':''}${new Set(mergedEffective.map(r=>r.effectiveTeachers.map(normalizeImportKey).sort().join('|'))).size>1?'\nPERHATIAN: tim efektif berbeda antar kelas karena izin/Badal. Sesuaikan Badal jika diperlukan.':''}${conflicts.length?'\nBentrok tersisa: '+conflicts.join('; '):''}\nMaster tidak berubah.`))return;
+      await repo.publishWeeklyDraft(changes,after); await onSaved(); onClose();
+    }catch(err){setError(err instanceof Error?err.message:String(err));}finally{setBusy(false);}
+  };
   const save = async () => {
-    if(hasSwap) { if(!swapTarget) return setError("Pilih sesi tujuan swap terlebih dahulu."); return saveSwap(); }
+
     if (!context) return;
     if (items.length === 1 && !classId) return setError("Kelas wajib dipilih.");
     if (!subject.trim()) return setError("Mata pelajaran wajib diisi.");
@@ -385,11 +430,12 @@ Tetap simpan perubahan ini?`)) return;
 
             <div className="rounded-2xl border border-slate-200 p-4">
               <div className="flex items-center justify-between"><div><h3 className="font-black text-slate-900">Guru Pengampu</h3><p className="text-xs text-slate-500">Urutan pertama = guru utama.</p></div><span className="text-xs font-bold text-slate-400">{teacherIds.length}/6</span></div>
-              <div className="mt-3 space-y-2">{teacherIds.map((teacherId, index) => <div key={`${teacherId}-${index}`} className="flex items-center gap-2"><SearchableSelect className="flex-1" value={teacherId} onChange={(next) => {setSwapChoice(-1);setTeacherIds((current) => current.map((value, i) => i === index ? next : value));}} placeholder="Cari nama guru..." options={teacherCandidates.map((candidate) => ({value: candidate.teacher.id, label: scheduleEditorCandidateLabel(candidate) + (mutationMode === "INCIDENTAL" && datedSeed && (swapGroupsByTeacher.get(candidate.teacher.id)?.length || 0)>0 ? " · SWAP" : "")}))} /><button onClick={() => setTeacherIds((current) => current.filter((_, i) => i !== index))} className="rounded-lg bg-rose-50 p-2 text-rose-600"><Trash2 className="w-4 h-4" /></button></div>)}</div>
-              {teacherIds.length < 6 && <button onClick={() => { const candidate = teacherCandidates.find((entry) => !teacherIds.includes(entry.teacher.id))?.teacher; if (candidate) setTeacherIds((current) => [...current, candidate.id]); }} className="mt-3 inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-2 text-xs font-black text-blue-700"><Plus className="w-4 h-4" /> Tambah Guru</button>}
+              <div className="mt-3 space-y-2">{teacherIds.map((teacherId, index) => <div key={`${teacherId}-${index}`} className="flex items-center gap-2"><SearchableSelect className="flex-1" value={teacherId} onChange={(next) => {setSwapChoice(-1);setMergeChoice(-1);setTeacherIds((current) => current.map((value, i) => i === index ? next : value));}} placeholder="Cari nama guru..." options={teacherCandidates.map((candidate) => ({value: candidate.teacher.id, label: scheduleEditorCandidateLabel(candidate) + (mutationMode === "INCIDENTAL" && datedSeed && (swapGroupsByTeacher.get(candidate.teacher.id)?.length || 0)>0 ? " · Swap / Gabung jika satu sesi" : "")}))} /><button onClick={() => { setSwapChoice(-1); setMergeChoice(-1); setTeacherIds((current) => current.filter((_, i) => i !== index)); }} className="rounded-lg bg-rose-50 p-2 text-rose-600"><Trash2 className="w-4 h-4" /></button></div>)}</div>
+              {teacherIds.length < 6 && <button onClick={() => { const candidate = teacherCandidates.find((entry) => !teacherIds.includes(entry.teacher.id))?.teacher; if (candidate) { setSwapChoice(-1); setMergeChoice(-1); setTeacherIds((current) => [...current, candidate.id]); } }} className="mt-3 inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-2 text-xs font-black text-blue-700"><Plus className="w-4 h-4" /> Tambah Guru</button>}
             </div>
 
-            {hasSwap && <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm"><strong>Smart Swap · {context?.teachers.find(t=>t.id===removed[0])?.full_name} ↔ {incoming?.full_name}</strong><p>{datedGroup.map(r=>r.kelas).join(" + ")} · {datedSeed?.mapel}</p><label>Penugasan tujuan<select className="input" value={swapTargets.length===1?0:swapChoice} onChange={e=>setSwapChoice(Number(e.target.value))}>{swapTargets.length>1&&<option value={-1}>— Pilih sesi tujuan —</option>}{swapTargets.map((g,i)=><option key={i} value={i}>{g.map(r=>r.kelas).join(" + ")} · {g[0].mapel} · JP {g[0].jam_ke}</option>)}</select></label><p>Hanya guru bertukar, mapel dan kelas tetap. {swapTargets.length>1?"Periksa penugasan lain yang masih bentrok.":""}</p></div>}
+            {hasSwap && <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm"><strong>Swap (opsional) · {context?.teachers.find(t=>t.id===removed[0])?.full_name} ↔ {incoming?.full_name}</strong><p>{datedGroup.map(r=>r.kelas).join(" + ")} · {datedSeed?.mapel}</p><label>Penugasan tujuan<select className="input" value={swapTargets.length===1?0:swapChoice} onChange={e=>setSwapChoice(Number(e.target.value))}>{swapTargets.length>1&&<option value={-1}>— Pilih sesi tujuan swap —</option>}{swapTargets.map((g,i)=><option key={i} value={i}>{g.map(r=>r.kelas).join(" + ")} · {g[0].mapel} · JP {g[0].jam_ke}</option>)}</select></label><p>Hanya guru bertukar, mapel dan kelas tetap. {swapTargets.length>1?"Periksa penugasan lain yang masih bentrok.":""}</p><button type="button" disabled={busy||!swapTarget} onClick={()=>void saveSwap()} className="mt-2 rounded-lg border border-amber-500 bg-white px-3 py-2 font-bold">Konfirmasi Swap</button></div>}
+            {mergeTargets.length>0 && <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-sm"><strong>Gabung Kelas</strong><p>Guru tetap mengajar kelas asal. Kelas yang diedit mengikuti mapel, tim guru dan ruangan sesi tujuan.</p><select className="input" value={mergeTargets.length===1?0:mergeChoice} onChange={e=>setMergeChoice(Number(e.target.value))}>{mergeTargets.length>1&&<option value={-1}>— Pilih sesi gabung —</option>}{mergeTargets.map((g,i)=><option key={i} value={i}>{g.map(r=>r.kelas).join(" + ")} · {g[0].mapel} · JP {g[0].jam_ke}</option>)}</select>{mergeTarget&&<p>{datedGroup.map(r=>r.kelas).join(" + ")} + {mergeTarget.map(r=>r.kelas).join(" + ")} · {mergeTarget[0].mapel} · {teacherNames(mergeTarget[0]).join(" / ")} · {mergeTarget[0].ruangan||"Tanpa ruangan"}</p>}<button type="button" disabled={busy||!mergeTarget} onClick={()=>void saveMerge()} className="mt-2 rounded-lg bg-emerald-700 px-3 py-2 font-bold text-white disabled:opacity-40">Gabung</button></div>}
             <Field label="Catatan Khusus"><textarea value={specialNote} onChange={(e) => setSpecialNote(e.target.value)} rows={2} className="input" /></Field>
 
             {sharedMasterIds.size > 0 && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
@@ -408,7 +454,7 @@ Tetap simpan perubahan ini?`)) return;
               {mutationMode === "PERMANENT" && combined && hardConflicts.length > 0 && <p className="mt-2 text-xs text-slate-700"><T>{"Untuk berbagi ruangan, pastikan semua kelas gabung memiliki mapel, tim guru, JP dan jam yang sama."}</T></p>}
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600"><T>{"Batal"}</T></button><button onClick={() => void save()} disabled={busy || (hasSwap && !swapTarget) || (mutationMode === "PERMANENT" && hardConflicts.length > 0)} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-black text-white disabled:bg-slate-300">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} {hasSwap ? "Konfirmasi Swap" : mutationMode === "INCIDENTAL" ? "Simpan Hanya Tanggal Ini" : "Simpan Jadwal Tetap"}</button></div>
+            <div className="flex justify-end gap-2 border-t border-slate-100 pt-4"><button onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600"><T>{"Batal"}</T></button><button onClick={() => void save()} disabled={busy || (mutationMode === "PERMANENT" && hardConflicts.length > 0)} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-black text-white disabled:bg-slate-300">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} {mutationMode === "INCIDENTAL" ? "Simpan Hanya Tanggal Ini" : "Simpan Jadwal Tetap"}</button></div>
           </div>
         )}
       </div>
