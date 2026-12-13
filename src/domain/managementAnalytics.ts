@@ -1,3 +1,4 @@
+import {formatPermissionEventCounts,type PermissionPatternStatistics} from "./permissionPatternStatistics";
 export interface ManagementAnalyticsSummary {
   requestTotal: number;
   requestSubmitted: number;
@@ -43,8 +44,14 @@ export interface ManagementTeacherAnalyticsRow {
   totalLeaveJp?: number;
   effectiveTeachingDays?: number;
   totalLeaveDays?: number;
+  nonSchoolDutyLeaveDays?: number;
   teachingSharePct?: number | null;
+  /** Teaching share excluding SCHOOL_DUTY from leave JP. Independent of the selected absence filter. */
+  nonSchoolDutyTeachingSharePct?: number | null;
   leaveSharePct?: number | null;
+  permissionPatterns?: PermissionPatternStatistics | null;
+  lateArrivalCount?: number | null;
+  earlyDepartureCount?: number | null;
 }
 
 export interface ManagementDailyAnalyticsRow {
@@ -230,6 +237,7 @@ export interface ManagementTeacherCategoryActivity {
   teachingJp: number;
   otherJp: number;
   days: number;
+  nonSchoolDutyDays?: number;
 }
 
 /** The V3.20 category RPC is authoritative for absence due to both school duties
@@ -250,9 +258,28 @@ export function parseManagementTeacherCategoryActivity(raw: unknown): Management
       || keys.has(key) || !values.every((v) => v !== null && v !== undefined && Number.isSafeInteger(Number(v)) && Number(v) >= 0)) {
       throw new Error('ANALYTICS_V320_INVALID_CATEGORY_ROW');
     }
+    const nonDuty = row.non_school_duty_days;
+    if (nonDuty !== undefined && (nonDuty === null || !Number.isSafeInteger(Number(nonDuty)) || Number(nonDuty) < 0 || (category === 'ALL' && Number(nonDuty)>Number(row.days)))) throw new Error('ANALYTICS_INVALID_NON_DUTY_DAYS');
     keys.add(key);
-    return {teacherId, category, teachingJp:Number(values[0]), otherJp:Number(values[1]), days:Number(values[2])};
+    return {teacherId, category, teachingJp:Number(values[0]), otherJp:Number(values[1]), days:Number(values[2]), ...(nonDuty===undefined?{}:{nonSchoolDutyDays:Number(nonDuty)})};
   });
+}
+
+/**
+ * Policy metric: official school duty does not lower a teacher's teaching percentage.
+ * PERSONAL and UNCLASSIFIED teaching JP remain in the denominator. The category RPC
+ * already de-duplicates teacher/date/JP before grouping, preventing overlap.
+ * A teacher recorded ONLY on school duty receives 100% by administrative policy,
+ * NOT as evidence of classroom teaching; a teacher without any recorded JP is N/A.
+ */
+export function calculateNonSchoolDutyTeachingSharePct(
+  effectiveTeachingJp: number,
+  nonDutyLeaveJp: number,
+  schoolDutyJp: number,
+): number | null {
+  const denominator = effectiveTeachingJp + nonDutyLeaveJp;
+  if (denominator > 0) return 100 * effectiveTeachingJp / denominator;
+  return schoolDutyJp > 0 ? 100 : null;
 }
 
 /** Changing category must update the table AND exported rows. */
@@ -274,15 +301,25 @@ export function selectManagementCategoryTeacherRows(
         throw new Error(`ANALYTICS_V318_TEACHER_ACTIVITY_MISSING: ${teacher.teacherId}`);
       }
       const denominator = effective + totalLeaveJp;
-      return [{...teacher, totalLeaveJp, totalLeaveDays,
+      // This column is ALWAYS computed from all classified JP, even while the
+      // visible table is filtered to a particular absence type.
+      const personalJp = lookup.get(`${teacher.teacherId}|PERSONAL`)?.teachingJp ?? 0;
+      const unclassifiedJp = lookup.get(`${teacher.teacherId}|UNCLASSIFIED`)?.teachingJp ?? 0;
+      const schoolDutyJp = lookup.get(`${teacher.teacherId}|SCHOOL_DUTY`)?.teachingJp ?? 0;
+      const nonSchoolDutyTeachingSharePct = calculateNonSchoolDutyTeachingSharePct(
+        effective, personalJp + unclassifiedJp, schoolDutyJp,
+      );
+      const all = lookup.get(`${teacher.teacherId}|ALL`);
+      return [{...teacher, totalLeaveJp, totalLeaveDays, nonSchoolDutyLeaveDays: all ? all.nonSchoolDutyDays : 0,
         teachingSharePct:denominator ? effective / denominator * 100 : null,
+        nonSchoolDutyTeachingSharePct,
         leaveSharePct:denominator ? totalLeaveJp / denominator * 100 : null}];
     });
 }
 
 export const teacherActivitySortKeys = [
   'name', 'effectiveTeachingJp', 'totalLeaveJp', 'effectiveTeachingDays',
-  'totalLeaveDays', 'teachingSharePct', 'leaveSharePct',
+  'totalLeaveDays', 'nonSchoolDutyLeaveDays', 'teachingSharePct', 'nonSchoolDutyTeachingSharePct', 'leaveSharePct', 'lateArrivalCount', 'earlyDepartureCount',
 ] as const;
 export type TeacherActivitySortKey = typeof teacherActivitySortKeys[number];
 export type TeacherActivitySortDirection = 'asc' | 'desc';
@@ -330,7 +367,12 @@ export function buildTeacherAnalyticsCsv(rows: ManagementTeacherAnalyticsRow[]):
     'Total Hari Mengajar Efektif',
     'Total Hari Izin',
     'Persentase JP Mengajar',
+    'Persentase JP Mengajar (Non Tugas Sekolah)',
+    'Total Hari Terdampak (Non Tugas Sekolah)',
     'Persentase JP Izin',
+    'Izin Datang Terlambat — Total (Pribadi/Tugas)',
+    'Izin Pulang Cepat — Total (Pribadi/Tugas)',
+    'Hari Pola Izin Perlu Review',
   ];
   const escape = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
   const pct = (value: number | null | undefined) => value == null ? '—' : `${value.toFixed(1)}%`;
@@ -341,7 +383,12 @@ export function buildTeacherAnalyticsCsv(rows: ManagementTeacherAnalyticsRow[]):
     row.effectiveTeachingDays ?? '—',
     row.totalLeaveDays ?? '—',
     pct(row.teachingSharePct),
+    pct(row.nonSchoolDutyTeachingSharePct),
+    row.nonSchoolDutyLeaveDays ?? '—',
     pct(row.leaveSharePct),
+    formatPermissionEventCounts(row.permissionPatterns?.late),
+    formatPermissionEventCounts(row.permissionPatterns?.early),
+    row.permissionPatterns?.reviewDays ?? '—',
   ].map(escape).join(','));
   return [headers.map(escape).join(','), ...lines].join('\n');
 }

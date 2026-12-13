@@ -1,6 +1,6 @@
 import { datedInstructionOverridesCalendar } from "./calendarPriority";
 import { JAM_TIME_MAP } from "../../constants/schedule";
-import { getAcademicCalendarEvent } from "../calendar";
+import { getAcademicCalendarEvent, isDatedImportEmptySlot } from "../calendar";
 import { isClassMatch } from "../class";
 import { normalizeDateString, normalizeDay } from "../date";
 import type {
@@ -119,6 +119,19 @@ function inheritString(overrideValue: unknown, baseValue: string | undefined): s
   return hasMeaningfulValue(overrideValue) ? String(overrideValue).trim() : (baseValue || "");
 }
 
+/** Named room wins; explicit clear suppresses inheritance; legacy blank inherits. */
+export function resolveIncidentalRoom(incidental: Pick<JadwalInsidentalItem,'ruangan'|'roomCleared'>, masterRoom?: string): string {
+  return incidental.roomCleared && !hasMeaningfulValue(incidental.ruangan) ? "" : inheritString(incidental.ruangan, masterRoom);
+}
+
+/** Imported reason is provenance, not a teacher-facing note. */
+export function isDatedImportReason(reason: unknown): boolean {
+  return /^Impor Jadwal • DATED-IMPORT-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(reason ?? '').trim());
+}
+export function visibleIncidentalReason(reason: unknown): string {
+  return isDatedImportReason(reason) ? '' : String(reason ?? '');
+}
+
 function applyIncidentalOverride(
   master: ScheduleItem,
   incidental: JadwalInsidentalItem,
@@ -136,13 +149,14 @@ function applyIncidentalOverride(
     // Preserve the concrete master class identity. A combined-class incidental may
     // cover several classes, but must not rename each effective row to the whole group.
     kelas: master.kelas,
+    ...(incidental.temporaryClass ? {temporaryClass:true} : {}),
     mapel: inheritString(incidental.mapel, master.mapel),
     mulai: inheritString(incidental.mulai, master.mulai),
     selesai: inheritString(incidental.selesai, master.selesai),
     ...inheritedTeachers,
     kelasgabung: inheritString(incidental.kelasgabung, master.kelasgabung),
-    ruangan: inheritString(incidental.ruangan, master.ruangan),
-    keterangan_khusus: inheritString(incidental.keterangan_khusus, master.keterangan_khusus),
+    ruangan: resolveIncidentalRoom(incidental, master.ruangan),
+    keterangan_khusus: (incidental.specialNoteOverridden || isDatedImportReason(incidental.alasan)) ? (incidental.keterangan_khusus || "") : inheritString(incidental.keterangan_khusus, master.keterangan_khusus),
   };
 
   return createEffectiveItem({
@@ -151,7 +165,7 @@ function applyIncidentalOverride(
     source: "INCIDENTAL_OVERRIDE",
     masterId: master.id,
     incidentalId: incidental.id,
-    incidentalReason: incidental.alasan || "",
+    incidentalReason: visibleIncidentalReason(incidental.alasan),
     incidentalType: incidental.tipe_insidental || "",
     teacherTeamReplaced: Boolean(incidental.replaceTeachers),
   });
@@ -169,6 +183,7 @@ function createStandaloneIncidental(
   const schedule: ScheduleItem = {
     id: incidental.id || `incidental-${date}-${index}`,
     kelas: incidental.kelas || "",
+    ...(incidental.temporaryClass || incidental.alasan === "Kelas Sementara" ? {temporaryClass:true} : {}),
     hari: dayName,
     jam_ke: Number(incidental.jam_ke),
     mulai: inheritString(incidental.mulai, mulai),
@@ -190,7 +205,7 @@ function createStandaloneIncidental(
     date,
     source: "INCIDENTAL_ADDITIONAL",
     incidentalId: incidental.id,
-    incidentalReason: incidental.alasan || "",
+    incidentalReason: visibleIncidentalReason(incidental.alasan),
     incidentalType: incidental.tipe_insidental || "",
     teacherTeamReplaced: Boolean(incidental.replaceTeachers),
   });
@@ -379,6 +394,9 @@ export function buildEffectiveScheduleForDate({
   return [...masterDerivedItems.filter((item): item is EffectiveScheduleItem => item !== null), ...additionalItems]
     .map((item) => applyLogs(item, logs))
     .map((item) => applyAcademicCalendar(item, kalenderAkademik))
+    // A dated import blank is genuinely empty to schedule consumers, not a red
+    // cancellation card. Real calendar closures keep their existing semantics.
+    .filter(item => item.isActive || !isDatedImportEmptySlot(item.academicEvent))
     .sort(compareEffectiveScheduleItems);
 }
 

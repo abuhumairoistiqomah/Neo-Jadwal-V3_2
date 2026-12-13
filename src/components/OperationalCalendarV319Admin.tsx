@@ -1,7 +1,9 @@
 import {TeacherDutyV319Admin} from './TeacherDutyV319Admin';
 import {TeacherDutyLogV319Panel} from './TeacherDutyLogV319Panel';
 import type {Teacher,ScheduleItem,JadwalInsidentalItem,KalenderAkademikItem,LogIzinItem} from '../domain/models';
-import React,{useEffect,useMemo,useRef,useState} from 'react';
+import React,{useEffect,useMemo,useRef,useState,lazy,Suspense} from 'react';
+import {T} from '../i18n/LanguageProvider';
+const ExamPeriodAdmin=lazy(()=>import('./ExamFoundationAdmin').then(m=>({default:m.ExamPeriodAdmin})));
 import {ArrowLeft,CalendarRange,CheckCircle2,FileUp,RefreshCw,Save,ShieldAlert,AlertTriangle,RotateCcw} from 'lucide-react';
 import {getCurrentUserContext} from '../infrastructure/auth/supabaseAuthRepository';
 import {OperationalRulesRepository,type AcademicEventGroup,type OperationalClassRow} from '../infrastructure/repositories/operationalRulesRepository';
@@ -30,7 +32,7 @@ export const OperationalCalendarV319Admin:React.FC<{onBack:()=>void;onChanged?:(
   const [selected,setSelected]=useState<string[]>([]);
   const [importErrors,setImportErrors]=useState<string[]>([]);
   const [showExisting,setShowExisting]=useState(false);
-  const [tab,setTab]=useState<'PERIODE'|'EXCEPTIONS'|'TEACHER_DUTY'|'DUTY_LOG'>('PERIODE');
+  const [tab,setTab]=useState<'PERIODE'|'EXCEPTIONS'|'TEACHER_DUTY'|'DUTY_LOG'|'EXAM'>('PERIODE');
   const load=async()=>{
     setLoading(true);setError('');
     try{
@@ -98,19 +100,21 @@ export const OperationalCalendarV319Admin:React.FC<{onBack:()=>void;onChanged?:(
   };
   return <div className="space-y-5 pb-10">
     <header className="flex flex-wrap items-start justify-between gap-4">
-      <div><button onClick={onBack} className="text-xs font-bold text-blue-700 flex items-center gap-1 mb-2"><ArrowLeft className="w-4 h-4"/> Kembali</button><h1 className="text-2xl font-black flex items-center gap-2"><CalendarRange className="w-7 h-7 text-teal-700"/> Kalender Operasional KBM</h1><p className="text-sm text-slate-500 mt-1">V3.19 RC4 — periode KBM, preview keterangan RPH, dan publikasi terkontrol ke Kalender Akademik.</p></div>
+      <div><button onClick={onBack} className="text-xs font-bold text-blue-700 flex items-center gap-1 mb-2"><ArrowLeft className="w-4 h-4"/> Kembali</button><h1 className="text-2xl font-black flex items-center gap-2"><CalendarRange className="w-7 h-7 text-teal-700"/> Kalender Operasional KBM</h1><p className="text-sm text-slate-500 mt-1">Periode KBM, preview keterangan RPH, dan publikasi terkontrol ke Kalender Akademik.</p></div>
       <button disabled={loading||busy} onClick={()=>void load()} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-bold flex gap-2 items-center"><RefreshCw className="w-4 h-4"/> Refresh</button>
     </header>
-    <div className="rounded-xl border border-blue-200 bg-blue-50 text-blue-900 p-4 text-sm"><strong>Batas RC4:</strong> periode semester adalah metadata perencanaan, belum mengganti kalkulasi JP SQL V3.18. Pengecualian yang dipublish memakai Kalender Akademik lama sebagai satu-satunya sumber penonaktifan KBM. Penugasan RC2 sudah mengamankan rekomendasi badal melalui resolver RC3. Log RC4 menampilkan kewajiban tercatat, BUKAN presensi fisik atau metrik statistik final RC5.</div>
+    <div className="rounded-xl border border-blue-200 bg-blue-50 text-blue-900 p-4 text-sm"><strong>Perlu diketahui:</strong> periode semester di sini hanya untuk perencanaan dan belum mengubah perhitungan JP. KBM yang ditiadakan tetap diatur lewat Kalender Akademik. Penugasan guru sudah diperhitungkan saat sistem merekomendasikan badal. Log di halaman ini menunjukkan kewajiban yang tercatat, bukan presensi fisik.</div>
     {!loading&&!canManage&&<div className="rounded-xl p-4 bg-amber-50 text-amber-900 flex gap-2"><ShieldAlert/> Login WAKASEK/ADMIN Supabase diperlukan.</div>}
     {error&&<div role="alert" className="rounded-xl bg-red-50 text-red-800 p-4 text-sm font-bold">{error}</div>}
     {message&&<div role="status" className="rounded-xl bg-emerald-50 text-emerald-800 p-4 text-sm">{message}</div>}
     <div role="tablist" className="flex flex-wrap gap-2">
       <button role="tab" aria-selected={tab==='PERIODE'} onClick={()=>setTab('PERIODE')} className={`px-4 py-2 text-sm font-bold rounded-xl ${tab==='PERIODE'?'bg-slate-900 text-white':'bg-white border'}`}>Periode KBM</button>
+      {canManage&&<button role="tab" aria-selected={tab==='EXAM'} onClick={()=>setTab('EXAM')} className={`px-4 py-2 text-sm font-bold rounded-xl ${tab==='EXAM'?'bg-slate-900 text-white':'bg-white border'}`}><T>Periode Ujian</T></button>}
       <button role="tab" aria-selected={tab==='EXCEPTIONS'} onClick={()=>setTab('EXCEPTIONS')} className={`px-4 py-2 text-sm font-bold rounded-xl ${tab==='EXCEPTIONS'?'bg-slate-900 text-white':'bg-white border'}`}>Pengecualian & Import RPH</button>
       <button role="tab" aria-selected={tab==='DUTY_LOG'} onClick={()=>setTab('DUTY_LOG')} className={`px-4 py-2 text-sm font-bold rounded-xl ${tab==='DUTY_LOG'?'bg-slate-900 text-white':'bg-white border'}`}>Log Kewajiban Guru</button>
       <button role="tab" aria-selected={tab==='TEACHER_DUTY'} onClick={()=>setTab('TEACHER_DUTY')} className={`px-4 py-2 text-sm font-bold rounded-xl ${tab==='TEACHER_DUTY'?'bg-slate-900 text-white':'bg-white border'}`}>Penugasan Guru & Libur Pengganti</button>
     </div>
+    {tab==='EXAM'&&canManage&&<Suspense fallback={<p><T>Memuat halaman…</T></p>}><ExamPeriodAdmin/></Suspense>}
     {tab==='TEACHER_DUTY'&&<TeacherDutyV319Admin/>}
     {tab==='DUTY_LOG'&&<TeacherDutyLogV319Panel teachers={teachers} schedules={schedules} incidentals={incidentals} calendar={calendar} logs={logs}/>}
     {tab==='PERIODE'&&<section className="rounded-2xl border bg-white p-5 space-y-4">

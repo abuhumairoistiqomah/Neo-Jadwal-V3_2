@@ -1,4 +1,6 @@
 import { JAM_TIME_MAP, LEAVE_JPS } from "../constants/schedule";
+import { getAcademicCalendarEvent, isAcademicCalendarActive } from "./calendar";
+import { isDateInRange } from "./date";
 import type {
   JadwalInsidentalItem,
   KalenderAkademikItem,
@@ -184,6 +186,23 @@ export function buildTeacherLeaveSlots(args: {
   );
   if (activeSchoolPeriods.size > 0) activeSchoolPeriods.add(0);
 
+  // When an operational event suppresses every normal class, this can still be
+  // a working school day. Allow an absence made entirely of FREE periods;
+  // those periods never generate substitute/coverage assignments.
+  const isGlobalHoliday = (args.kalenderAkademik || []).some((event) =>
+    isAcademicCalendarActive(event)
+    && isDateInRange(scheduleDate, event.tanggal_mulai, event.tanggal_selesai)
+    && String(event.cakupan || "").trim().toLowerCase() === "semua"
+    && /libur|holiday|cuti bersama/i.test(`${event.nama_kegiatan} ${event.tipe}`)
+  );
+  if (activeSchoolPeriods.size === 0 && !isGlobalHoliday) {
+    const weekday = new Date(`${scheduleDate}T00:00:00Z`).getUTCDay();
+    if (weekday >= 1 && weekday <= 5) {
+      const lastPeriod = weekday === 5 ? 5 : 6;
+      for (let period = 0; period <= lastPeriod; period++) activeSchoolPeriods.add(period);
+    }
+  }
+
   const result: LeaveRequestPeriodDraft[] = [];
   const homeroomDuty = teacherHomeroomDuty(args.teacher);
 
@@ -201,8 +220,13 @@ export function buildTeacherLeaveSlots(args: {
 
     const [startTime, endTime] = timeForPeriod(period, periodItems);
 
-    if (period === 0 && teacherItems.length === 0 && homeroomDuty) {
-      const homeroomClasses = splitHomeroomClasses(homeroomDuty.classCode);
+    const homeroomClasses = homeroomDuty ? splitHomeroomClasses(homeroomDuty.classCode) : [];
+    // A virtual homeroom duty cannot create a badal on a date when that
+    // class's JP0 is suppressed by the academic calendar.
+    const homeroomActive = homeroomClasses.some((classCode) =>
+      !getAcademicCalendarEvent(scheduleDate, classCode, 0, args.kalenderAkademik || [])
+    );
+    if (period === 0 && teacherItems.length === 0 && homeroomDuty && homeroomActive) {
       result.push({
         key: `${scheduleDate}|JP0`,
         scheduleDate,

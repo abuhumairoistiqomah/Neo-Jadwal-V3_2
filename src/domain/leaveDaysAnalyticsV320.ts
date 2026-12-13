@@ -179,6 +179,14 @@ export function makeLeaveDayReport(events: readonly LeaveDayEvent[], start: stri
   return {totalDays:selected.length,affectedTeachers:teacherCounts.size,
     averageDays:teacherCounts.size?selected.length/teacherCounts.size:0,teacherRanking:ranking,buckets};
 }
+/** Presentation-only: remove Saturday/Sunday daily buckets, never erase recorded events or totals. */
+export function leaveDayDisplayBuckets(buckets: readonly LeaveDayBucket[], mode: LeaveDayMode, showWeekends = false): readonly LeaveDayBucket[] {
+  if (mode !== 'weekly' || showWeekends) return buckets;
+  return buckets.filter(bucket => {
+    const weekday = parseISODate(bucket.firstDay).getUTCDay();
+    return weekday !== 0 && weekday !== 6;
+  });
+}
 export function changeFromPrevious(current: number, previous: number): {difference:number;percent:number|null} {
   return {difference:current-previous,percent:previous?((current-previous)/previous)*100:null};
 }

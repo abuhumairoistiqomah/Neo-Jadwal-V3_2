@@ -94,7 +94,7 @@ export const SyaikhScheduleMassImporter: React.FC<Props> = ({ schedules, inciden
       schedules,
       incidentals,
       teachers: context.teachers,
-      classes: context.classes,
+      classes: context.classes.filter(c=>!c.active_from&&!c.active_until),
       selectedSyaikhId: selectedTeacherId,
       subjectMatcher,
       annotateSpecialNote,
@@ -202,7 +202,7 @@ export const SyaikhScheduleMassImporter: React.FC<Props> = ({ schedules, inciden
       try {
         await onPublished();
       } catch (refreshError) {
-        setError(`Publish berhasil, tetapi refresh tampilan gagal: ${explainSyaikhPublishError(refreshError, resolution.rows)}. Gunakan tombol Refresh Supabase.`);
+        setError(`Publish berhasil, tetapi refresh tampilan gagal: ${explainSyaikhPublishError(refreshError, resolution.rows)}. Gunakan tombol Muat Ulang Data.`);
       }
     } catch (err) {
       setError(explainSyaikhPublishError(err, resolution.rows));

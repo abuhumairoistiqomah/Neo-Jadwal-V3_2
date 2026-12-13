@@ -73,7 +73,7 @@ export const ScheduleMassImporter: React.FC<ScheduleMassImporterProps> = ({ curr
       parsedRows: parsed.rows,
       parserIssues: parsed.issues,
       teachers: context.teachers,
-      classes: context.classes,
+      classes: context.classes.filter(c=>!c.active_from&&!c.active_until),
       aliases: context.aliases,
       manualTeacherMap,
       currentSchedules,

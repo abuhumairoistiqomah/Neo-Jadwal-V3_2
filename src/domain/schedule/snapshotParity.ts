@@ -57,7 +57,7 @@ function incidentalFingerprint(row: ScheduleDataSnapshot["jadwalInsidental"][num
   return [
     row.tanggal, row.kelas, row.jam_ke, row.mapel,
     row.guru1, row.guru2, row.guru3, row.guru4, row.guru5, row.guru6,
-    row.kelasgabung, row.ruangan, row.keterangan_khusus, row.alasan, row.tipe_insidental,
+    row.temporaryClass ? "TEMPORARY" : "", row.kelasgabung, row.ruangan, row.roomCleared ? "CLEAR" : "", row.keterangan_khusus, row.alasan, row.tipe_insidental,
   ].map(clean).join("|");
 }
 
@@ -73,8 +73,13 @@ function calendarFingerprint(row: ScheduleDataSnapshot["kalenderAkademik"][numbe
   ].map(clean).join("|");
 }
 
+function temporaryClassFingerprint(row: NonNullable<ScheduleDataSnapshot["temporaryClasses"]>[number]): string {
+  return [row.code, row.display_name, row.gender, row.active_from, row.active_until,
+    row.is_active === false ? "0" : "1"].map(clean).join("|");
+}
+
 const fingerprintBySection: {
-  [K in SnapshotSection]: (row: ScheduleDataSnapshot[K][number]) => string;
+  [K in SnapshotSection]-?: (row: NonNullable<ScheduleDataSnapshot[K]>[number]) => string;
 } = {
   teachers: teacherFingerprint,
   schedules: scheduleFingerprint,
@@ -82,6 +87,7 @@ const fingerprintBySection: {
   jadwalInsidental: incidentalFingerprint,
   masterRuangan: roomFingerprint,
   kalenderAkademik: calendarFingerprint,
+  temporaryClasses: temporaryClassFingerprint,
 };
 
 function multiset(values: string[]): Map<string, number> {
@@ -107,8 +113,8 @@ export function compareScheduleDataSnapshotSections(
 ): SnapshotParityResult {
   const sections = selectedSections.map((section) => {
     const fingerprint = fingerprintBySection[section] as (row: any) => string;
-    const expectedRows = expected[section] as any[];
-    const actualRows = actual[section] as any[];
+    const expectedRows = (expected[section] ?? []) as any[];
+    const actualRows = (actual[section] ?? []) as any[];
     const expectedSet = multiset(expectedRows.map(fingerprint));
     const actualSet = multiset(actualRows.map(fingerprint));
     const missing = sampleDelta(expectedSet, actualSet);

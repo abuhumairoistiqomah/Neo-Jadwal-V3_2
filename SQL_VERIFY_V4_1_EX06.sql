@@ -1,0 +1,10 @@
+-- EX06 read-only contract verifier (not an end-to-end permission simulation).
+with checks as (
+ select 'role_constraint' name, exists(select 1 from pg_constraint where conrelid='public.user_roles'::regclass and conname='user_roles_role_check' and pg_get_constraintdef(oid) like '%EXAM_COMMITTEE%') ok
+ union all select 'staff_not_elevated', pg_get_functiondef('public.current_user_is_staff()'::regprocedure) not like '%EXAM_COMMITTEE%'
+ union all select 'three_reads', (select count(*)=3 from unnest(array['public.ejadwal_exam_log_day_v1(uuid,date)','public.ejadwal_exam_badal_day_v1(uuid,date)','public.ejadwal_exam_analytics_v1(uuid,date)']) f where pg_get_functiondef(f::regprocedure) like '%EXAM_COMMITTEE%' and has_function_privilege('authenticated',f,'EXECUTE') and not has_function_privilege('anon',f,'EXECUTE'))
+ union all select 'private_writes', (select count(*)=3 from unnest(array['public.ejadwal_exam_maintain_v1(uuid,timestamptz,text,jsonb)','public.ejadwal_exam_badal_write_v1(uuid,timestamptz,date,text,text,uuid,text,boolean,boolean)','public.ejadwal_import_exam_dates_v1(uuid,timestamptz,jsonb,boolean,boolean)']) f where pg_get_functiondef(f::regprocedure) like '%current_user_is_staff%' and pg_get_functiondef(f::regprocedure) not like '%EXAM_COMMITTEE%' and not has_function_privilege('anon',f,'EXECUTE'))
+ union all select 'import_guard', pg_get_functiondef('public.ejadwal_import_exam_dates_v1(uuid,timestamptz,jsonb,boolean,boolean)'::regprocedure) like '%p_confirm_overwrite is distinct from true%' and pg_get_functiondef('public.ejadwal_import_exam_dates_v1(uuid,timestamptz,jsonb,boolean,boolean)'::regprocedure) like '%Import changes a slot with Badal history%'
+ union all select 'date_metadata', pg_get_functiondef('public.ejadwal_exam_draft_summary_v1(uuid)'::regprocedure) like '%import_dates%'
+ union all select 'committee_public_submit_denied', pg_get_functiondef('public.ejadwal_submit_exam_leave_v1(uuid,uuid,date,text[],text,text)'::regprocedure) like '%Committee account is read-only%'
+) select case when bool_and(ok) then 'PASS' else 'FAIL' end status,jsonb_object_agg(name,ok order by name) details from checks;

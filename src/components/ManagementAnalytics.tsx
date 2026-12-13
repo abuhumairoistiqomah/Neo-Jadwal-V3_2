@@ -1,3 +1,5 @@
+import { InfoHint } from "./ui/InfoHint";
+import {formatPermissionEventCounts} from "../domain/permissionPatternStatistics";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
@@ -77,11 +79,11 @@ function KpiCard(props: {
   }[tone];
   const Icon = props.icon;
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div>
+    <div className={`neo-analytics-kpi neo-kpi-${tone} rounded-2xl border border-slate-200 bg-white p-4 shadow-sm`}>
+      <div className="neo-analytics-kpi-inner flex items-start justify-between gap-3">
+        <div className="min-w-0">
           <p className="text-[11px] font-black uppercase tracking-[0.12em] text-slate-400">{props.label}</p>
-          <p className="mt-2 text-2xl font-black tracking-tight text-slate-900">{props.value}</p>
+          <p className="neo-analytics-value mt-2 text-2xl font-black tracking-tight text-slate-900">{props.value}</p>
           <p className="mt-1 text-xs leading-relaxed text-slate-500">{props.helper}</p>
         </div>
         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${styles}`}>
@@ -98,11 +100,12 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
   const [preset, setPreset] = useState<Preset>("month");
   const [startDate, setStartDate] = useState(`${schoolToday.slice(0, 7)}-01`);
   const [endDate, setEndDate] = useState(schoolToday);
-  const [data, setData] = useState<(ManagementAnalyticsPayload & { categoryActivity: ManagementTeacherCategoryActivity[] }) | null>(null);
+  const [data, setData] = useState<(ManagementAnalyticsPayload & { categoryActivity: ManagementTeacherCategoryActivity[]; permissionPatternError:string }) | null>(null);
   const [leaveCategories,setLeaveCategories] = useState<ManagementLeaveCategoryRow[] | null>(null);
   const [categoryError,setCategoryError] = useState('');
   const [absenceFilter,setAbsenceFilter] = useState<'ALL'|LeaveAbsenceCategory>('ALL');
   const [loading, setLoading] = useState(true);
+  const analyticsRequest = useRef(0);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [teacherSort, setTeacherSort] = useState<TeacherActivitySortKey>('leaveSharePct');
@@ -160,25 +163,31 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
   };
 
   const load = async () => {
-    if (!startDate || !endDate) return;
+    const request = ++analyticsRequest.current;
+    if (!startDate || !endDate) { setLoading(false); return; }
     if (endDate < startDate) {
+      setLoading(false);
       setError("Tanggal akhir tidak boleh lebih awal dari tanggal mulai.");
       return;
     }
     setLoading(true);
     setError("");
     try {
-      const next = await new ManagementAnalyticsRepository().load(startDate, endDate);
-      const categories = await new LeaveCategorySummaryV320Repository().load(startDate,endDate);
+      const [next, categories] = await Promise.all([
+        new ManagementAnalyticsRepository().load(startDate, endDate),
+        new LeaveCategorySummaryV320Repository().load(startDate,endDate),
+      ]);
+      if (request !== analyticsRequest.current) return;
       setData(next);
       setLeaveCategories(categories);
       setCategoryError('');
     } catch (err) {
+      if (request !== analyticsRequest.current) return;
       setData(null); setLeaveCategories(null); setCategoryError('');
       // Never display stale/partial statistics after an RPC failure.
       setError(getErrorMessage(err, "Analytics gagal dimuat."));
     } finally {
-      setLoading(false);
+      if (request === analyticsRequest.current) setLoading(false);
     }
   };
 
@@ -186,6 +195,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
     void load();
     // Initial load only; custom dates are applied explicitly to avoid RPC spam while typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { ++analyticsRequest.current; };
   }, []);
 
   const teacherRows = useMemo(() => {
@@ -221,7 +231,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
       className="min-w-[145px] px-3 py-3 text-center">
       <button type="button" title={title} onClick={() => chooseSort(field)}
         className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-center hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-2 focus-visible:outline-indigo-600">
-        <span>{label}</span>
+        <span><T>{label}</T></span>
         {teacherSort !== field ? <ArrowUpDown className="h-3.5 w-3.5 shrink-0" />
           : sortDirection === 'asc' ? <ArrowUp className="h-3.5 w-3.5 shrink-0" />
           : <ArrowDown className="h-3.5 w-3.5 shrink-0" />}
@@ -254,8 +264,8 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
   const coverageHealth = getCoverageHealthLabel(summary?.coverageRatePct || 0);
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="neo-analytics space-y-6">
+      <div className="neo-analytics-heading flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <button
             onClick={onBack}
@@ -263,8 +273,8 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
           >
             <ArrowLeft className="h-4 w-4" /> <T>{"Kembali ke Dashboard"}</T>
           </button>
-          <h1 className="flex items-center gap-2 text-2xl font-black tracking-tight text-slate-900">
-            <BarChart3 className="h-7 w-7 text-indigo-600" /> <T>{"Management Analytics"}</T>
+          <h1 className="flex flex-wrap items-center gap-2 text-2xl font-black tracking-tight text-slate-900">
+            <BarChart3 className="h-7 w-7 text-indigo-600" /> <T>{"Management Analytics"}</T><InfoHint><strong>Definisi angka:</strong> JP Mengajar Efektif berasal dari RPC V3.18; JP Tidak Mengajar berasal dari RPC kategori V3.20 RC1.2 untuk izin approved, OFFICIAL_DUTY, dan histori legacy/manual. Pemilihan Jenis Izin mengubah kolom JP/Hari Tidak Mengajar, persentase, urutan, dan ekspor CSV; tidak mengubah JP Mengajar Efektif. Setiap guru/tanggal/JP deduplikasi terlebih dahulu; ALL menghitung hari unik lintas kategori. Izin ujian disetujui menambah hari unik saja, bukan JP. Total Hari Terdampak (Non Tugas Sekolah) menghitung tanggal unik Urusan Pribadi dan Belum Dikategorikan tanpa dipengaruhi filter. Persentase JP Tidak Mengajar = JP ketidakhadiran terpilih ÷ (JP Mengajar Efektif + JP ketidakhadiran terpilih), bukan absensi fisik. Kolom Persentase JP Mengajar (Non Tugas Sekolah) memakai (JP Mengajar Efektif ÷ [JP Mengajar Efektif + JP Urusan Pribadi + JP Belum Dikategorikan]) × 100%, terlepas dari filter Jenis Izin. Bila hanya ada JP Tugas Sekolah tanpa JP mengajar/izin lain, hasil administratif 100%; bila tidak ada aktivitas sama sekali, hasil —. Entri guru dummy tidak ditampilkan dalam tabel maupun rekap kategori. Delapan KPI ringkasan lama di atas tetap menggunakan sumber V3.14 dan tidak otomatis berubah ketika memilih Jenis Izin; indikator tersebut adalah metrik berbeda.</InfoHint>
           </h1>
           <p className="mt-1 max-w-3xl text-sm leading-relaxed text-slate-500">
             {activeAnalyticsTab === 'days'
@@ -347,7 +357,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
             <button
               onClick={() => void load()}
               disabled={loading}
-              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-black text-white hover:bg-indigo-700 disabled:opacity-50"
+              className="neo-analytics-primary rounded-lg bg-indigo-600 px-4 py-2 text-sm font-black text-white hover:bg-indigo-700 disabled:opacity-50"
             >
               Terapkan
             </button>
@@ -355,7 +365,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
         </div>
         {data && (
           <p className="mt-3 text-xs text-slate-400">
-            Menampilkan {formatDate(data.dateStart)}–{formatDate(data.dateEnd)} • hanya izin APPROVED dihitung sebagai fakta kehadiran; data badal legacy tetap masuk beban badal historis.
+            Menampilkan {formatDate(data.dateStart)}–{formatDate(data.dateEnd)} · bukan presensi fisik. <InfoHint>Hanya izin APPROVED dihitung dalam indikator izin; data badal legacy tetap masuk beban badal historis.</InfoHint>
           </p>
         )}
       </section>
@@ -373,7 +383,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
         </div>
       ) : data && summary ? (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="neo-analytics-kpi-grid grid grid-cols-2 gap-3 xl:grid-cols-4">
             <KpiCard label="Permintaan Izin" value={summary.requestTotal} helper={`${summary.requestApproved} approved • ${summary.requestSubmitted} menunggu`} icon={ClipboardCheck} tone="blue" />
             <KpiCard label="JP Ketidakhadiran" value={summary.absencePeriodsTotal} helper={`${summary.teachingAbsencePeriods} mengajar • ${summary.freeAbsencePeriods} free`} icon={Users} tone="violet" />
             <KpiCard label="Coverage Badal" value={`${summary.coverageRatePct.toFixed(1)}%`} helper={`${summary.coverageAssignedPeriods}/${summary.coverageNeededPeriods} JP tertangani • ${coverageHealth}`} icon={ShieldCheck} tone={summary.coverageRatePct >= 95 ? "emerald" : summary.coverageRatePct >= 80 ? "amber" : "rose"} />
@@ -385,10 +395,10 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
           </div>
 
           <div className="grid gap-5 xl:grid-cols-3">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2">
+            <section className="neo-analytics-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="font-black text-slate-900">Tren Operasional Harian</h2>
+                  <h2 className="font-black text-slate-900 flex items-center gap-1">Tren Operasional Harian <InfoHint>Grafik menampilkan maksimal 31 tanggal terakhir dalam data yang dimuat. Panjang bar memakai skala JP yang sama.</InfoHint></h2>
                   <p className="text-xs text-slate-500">JP izin mengajar dibanding JP yang sudah mendapatkan badal.</p>
                 </div>
                 <TrendingUp className="h-5 w-5 text-indigo-500" />
@@ -411,7 +421,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                       <div className="text-right text-[11px] font-black text-slate-600">{row.assignedCoveragePeriods}/{row.teachingAbsencePeriods}</div>
                     </div>
                   ))}
-                  <div className="flex flex-wrap gap-4 border-t border-slate-100 pt-3 text-[11px] font-bold text-slate-500">
+                  <div className="neo-analytics-legend border-t border-slate-100 pt-3 text-[11px] font-bold text-slate-500">
                     <span><i className="mr-1 inline-block h-2 w-4 rounded bg-indigo-500" /> JP izin mengajar</span>
                     <span><i className="mr-1 inline-block h-2 w-4 rounded bg-emerald-500" /> JP sudah assigned</span>
                   </div>
@@ -419,7 +429,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
               )}
             </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <section className="neo-analytics-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <h2 className="font-black text-slate-900">Status Pengajuan</h2>
               <p className="mb-4 text-xs text-slate-500">Semua request yang overlap dengan rentang tanggal.</p>
               <div className="space-y-3">
@@ -428,7 +438,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                   const label = ({ SUBMITTED: "Menunggu", APPROVED: "Disetujui", DECLINED: "Ditolak", CANCELLED: "Dibatalkan" } as Record<string, string>)[row.status] || row.status;
                   return (
                     <div key={row.status}>
-                      <div className="mb-1 flex justify-between text-xs font-bold text-slate-600"><span>{label}</span><span>{row.count}</span></div>
+                      <div className="mb-1 flex justify-between text-xs font-bold text-slate-600"><span><T>{label}</T></span><span>{row.count}</span></div>
                       <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-slate-700" style={{ width: `${(row.count / total) * 100}%` }} /></div>
                     </div>
                   );
@@ -437,10 +447,10 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
             </section>
           </div>
 
-          <div className="grid gap-5 xl:grid-cols-3">
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm xl:col-span-2">
-                  <div className="mb-4 rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
-                    <div className="font-black text-sm text-indigo-950">V3.20 • Jenis Ketidaktersediaan Mengajar</div>
+          <div className="grid gap-5 min-w-0">
+            <section className="neo-analytics-panel min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <div className="neo-analytics-filter mb-4 rounded-xl border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+                    <div className="font-black text-sm text-indigo-950 flex items-center gap-1"><T>{"Jenis Ketidaktersediaan Mengajar"}</T><InfoHint>Pilihan kategori kini mengatur JP/hari ketidaktersediaan pada tabel dan CSV guru di bawah. JP mengajar efektif tetap dihitung independen; tugas sekolah bukan JP mengajar fiktif. Kategori bersumber dari izin approved, penugasan resmi dan histori impor yang sudah diklasifikasikan.</InfoHint></div>
                     <label className="text-xs font-semibold text-slate-700">Jenis Izin
                       <select className="ml-2 rounded-lg border bg-white p-2 text-xs" value={absenceFilter}
                         onChange={e=>setAbsenceFilter(e.target.value as 'ALL'|LeaveAbsenceCategory)}>
@@ -456,12 +466,14 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                         </div>)}
                         {!leaveCategories.some(r=>absenceFilter==='ALL'||r.category===absenceFilter)&&<p className="text-xs">Tidak ada record dengan kategori ini pada periode terpilih.</p>}
                       </div> : <p className="text-xs">Memuat breakdown kategori...</p>}
-                    <p className="text-[11px] text-indigo-900">Pilihan kategori kini mengatur JP/hari ketidaktersediaan pada tabel dan CSV guru di bawah. JP mengajar efektif tetap dihitung independen; tugas sekolah bukan JP mengajar fiktif. Kategori bersumber dari izin approved, penugasan resmi dan histori impor yang sudah diklasifikasikan.</p>
+                    
                   </div>
               <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h2 className="font-black text-slate-900">Beban Operasional Guru</h2>
-                  <p className="text-xs text-slate-500">Kategori: {absenceFilter === 'ALL' ? 'Semua Jenis' : absenceCategoryLabel(absenceFilter)}. JP ketidaktersediaan dan persentase mengikuti pilihan; guru dummy dikecualikan. Klik judul untuk mengurutkan (↑/↓).</p>
+                  <h2 className="font-black text-slate-900 flex flex-wrap items-center gap-1"><T>{"Beban Operasional Guru"}</T><InfoHint>Izin terlambat/pulang cepat: kejadian per tanggal, Total (Pribadi/Tugas), Lain = campuran/belum dikategorikan. Selalu semua kategori pada rentang yang dimuat; bukan presensi fisik. Hari REVIEW tidak dihitung. JP ketidaktersediaan dan persentase mengikuti pilihan; guru dummy dikecualikan. Klik judul untuk mengurutkan (↑/↓).</InfoHint></h2>
+                  <p className="text-xs text-slate-500">Kategori: {absenceFilter === 'ALL' ? 'Semua Jenis' : absenceCategoryLabel(absenceFilter)} · Total (Pribadi/Tugas) · Bukan presensi fisik.</p>
+                  
+                  {data.permissionPatternError && <p role="alert" className="mt-1 text-xs text-amber-800">Statistik pola izin belum tersedia: {data.permissionPatternError}</p>}
                 </div>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <div className="relative">
@@ -488,7 +500,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                   className="relative max-h-[min(58vh,520px)] overflow-auto overscroll-contain"
                   onScroll={onBodyTableScroll} onPointerDown={onTablePointerDown} onPointerMove={onTablePointerMove}
                   onPointerUp={finishTableDrag} onPointerCancel={finishTableDrag} onLostPointerCapture={finishTableDrag}>
-                <table ref={teacherTableRef} className="min-w-[1120px] w-full text-left text-xs">
+                <table ref={teacherTableRef} className="min-w-[1845px] w-full text-left text-xs">
                   <thead className="sticky top-0 z-30 bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500 shadow-sm">
                     <tr>
                       <th scope="col" aria-sort={teacherSort === 'name' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'} className="sticky left-0 z-40 min-w-[205px] bg-slate-50 px-3 py-3 text-left shadow-[3px_0_7px_-5px_rgba(15,23,42,0.35)]">
@@ -499,9 +511,14 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                       {sortableHeading('Total JP Mengajar Efektif','effectiveTeachingJp','JP1–6 dari jadwal efektif, termasuk badal mengajar; satu guru/tanggal/JP dihitung sekali.')}
                       {sortableHeading(absenceFilter === 'ALL' ? 'Total JP Tidak Mengajar' : `JP ${absenceCategoryLabel(absenceFilter)}`, 'totalLeaveJp', 'JP1–6 ketidaktersediaan mengajar berdasarkan kategori terpilih; izin approved, histori, dan tugas sekolah resmi. Tidak termasuk FREE/JP0.')}
                       {sortableHeading('Total Hari Mengajar Efektif','effectiveTeachingDays','Jumlah tanggal unik dengan minimal satu JP mengajar efektif.')}
-                      {sortableHeading('Total Hari Terdampak','totalLeaveDays','Tanggal unik yang terdampak ketidaktersediaan dalam kategori terpilih; termasuk FREE/JP0.')}
+                      {sortableHeading('Total Hari Terdampak','totalLeaveDays','Tanggal unik yang terdampak ketidaktersediaan dalam kategori terpilih; termasuk FREE/JP0 dan izin ujian disetujui. Izin ujian tidak menambah JP.')}
                       {sortableHeading('Persentase JP Mengajar','teachingSharePct','JP mengajar efektif ÷ (JP mengajar efektif + JP izin) × 100%.')}
+                      {sortableHeading('Persentase JP Mengajar (Non Tugas Sekolah)','nonSchoolDutyTeachingSharePct','Mengabaikan JP Tugas Sekolah pada denominator. JP mengajar efektif ÷ (JP mengajar efektif + JP izin pribadi + JP belum dikategorikan) × 100%. Hanya tugas sekolah tanpa JP lain = 100% menurut kebijakan, bukan kehadiran fisik. Tidak dipengaruhi pilihan Jenis Izin.')}
+                      {sortableHeading('Total Hari Terdampak (Non Tugas Sekolah)','nonSchoolDutyLeaveDays','Tanggal unik izin Urusan Pribadi atau Belum Dikategorikan, termasuk izin ujian disetujui. Tugas Sekolah dikecualikan, kecuali tanggal yang sama juga memiliki izin non-tugas. Tidak dipengaruhi filter Jenis Izin.')}
                       {sortableHeading('Persentase JP Tidak Mengajar','leaveSharePct','JP terdampak kategori terpilih ÷ (JP mengajar efektif + JP terdampak) × 100%.')}
+                      {sortableHeading('Izin Datang Terlambat (Pribadi/Tugas)','lateArrivalCount','Total kejadian izin awal hari, semua kategori; satu guru/tanggal.')}
+                      {sortableHeading('Izin Pulang Cepat (Pribadi/Tugas)','earlyDepartureCount','Total kejadian izin akhir hari, semua kategori; satu guru/tanggal.')}
+                      <th scope="col" className="min-w-[100px] px-3 py-3 text-center">Hari Perlu Review</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 bg-white">
@@ -513,17 +530,22 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
                         <td className="px-3 py-3 text-center font-medium">{row.effectiveTeachingDays ?? '—'}</td>
                         <td className="px-3 py-3 text-center font-medium">{row.totalLeaveDays ?? '—'}</td>
                         <td className="px-3 py-3 text-center font-black text-emerald-700">{row.teachingSharePct == null ? '—' : `${row.teachingSharePct.toFixed(1)}%`}</td>
+                        <td className="px-3 py-3 text-center font-black text-teal-700">{row.nonSchoolDutyTeachingSharePct == null ? '—' : `${row.nonSchoolDutyTeachingSharePct.toFixed(1)}%`}</td>
+                        <td className="px-3 py-3 text-center font-medium">{row.nonSchoolDutyLeaveDays ?? '—'}</td>
                         <td className="px-3 py-3 text-center font-black text-rose-700">{row.leaveSharePct == null ? '—' : `${row.leaveSharePct.toFixed(1)}%`}</td>
+                        <td className="px-3 py-3 text-center font-bold text-amber-800">{formatPermissionEventCounts(row.permissionPatterns?.late)}</td>
+                        <td className="px-3 py-3 text-center font-bold text-indigo-700">{formatPermissionEventCounts(row.permissionPatterns?.early)}</td>
+                        <td className="px-3 py-3 text-center text-slate-600">{row.permissionPatterns?.reviewDays ?? '—'}</td>
                       </tr>
                     ))}
-                    {teacherRows.length === 0 && <tr><td colSpan={7} className="px-4 py-10 text-center text-slate-400">Tidak ada guru yang cocok dengan pencarian.</td></tr>}
+                    {teacherRows.length === 0 && <tr><td colSpan={12} className="px-4 py-10 text-center text-slate-400">Tidak ada guru yang cocok dengan pencarian.</td></tr>}
                   </tbody>
                 </table>
                 </div>
               </div>
             </section>
 
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <section className="neo-analytics-panel rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <h2 className="font-black text-slate-900">Alasan Izin Disetujui</h2>
               <p className="mb-4 text-xs text-slate-500">Diurutkan berdasarkan jumlah pengajuan approved.</p>
               <div className="space-y-3">
@@ -539,9 +561,7 @@ export const ManagementAnalytics: React.FC<ManagementAnalyticsProps> = ({ onBack
             </section>
           </div>
 
-          <section className="rounded-2xl border border-indigo-100 bg-indigo-50/60 p-4 text-xs leading-relaxed text-indigo-900">
-            <strong>Definisi angka:</strong> JP Mengajar Efektif berasal dari RPC V3.18; JP Tidak Mengajar berasal dari RPC kategori V3.20 RC1.2 untuk izin approved, OFFICIAL_DUTY, dan histori legacy/manual. Pemilihan Jenis Izin mengubah kolom JP/Hari Tidak Mengajar, persentase, urutan, dan ekspor CSV; tidak mengubah JP Mengajar Efektif. Setiap guru/tanggal/JP deduplikasi terlebih dahulu; ALL menghitung hari unik lintas kategori. Persentase = JP Tidak Mengajar terpilih ÷ (JP Mengajar Efektif + JP Tidak Mengajar terpilih), bukan absensi fisik. Entri guru dummy tidak ditampilkan dalam tabel maupun rekap kategori. Delapan KPI ringkasan lama di atas tetap menggunakan sumber V3.14 dan tidak otomatis berubah ketika memilih Jenis Izin; indikator tersebut adalah metrik berbeda.
-          </section>
+          
         </>
       ) : null}
       </>}

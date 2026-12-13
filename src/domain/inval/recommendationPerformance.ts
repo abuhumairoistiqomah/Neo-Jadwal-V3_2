@@ -120,7 +120,7 @@ function classifyDutyForTeacher(
   slot: EffectiveScheduleItem,
   teacher: Teacher,
 ): "PENDAMPING" | "MENGAJAR" {
-  if (isAlQuranOrTahsin(slot.mapel)) return "MENGAJAR";
+  if (slot.temporaryClass || isAlQuranOrTahsin(slot.mapel)) return "MENGAJAR";
 
   const teacherKey = normalizeTeacherKey(teacher.nama);
   const isGuru1 = normalizeTeacherKey(slot.guru1) === teacherKey;
@@ -154,7 +154,7 @@ function isBusyForTeacher(slot: EffectiveScheduleItem, teacher: Teacher): boolea
   const isAssisting = assistingNames.some((name) => normalizeTeacherKey(name) === teacherKey);
   if (!isGuru1 && !isAssisting) return false;
 
-  if (isAlQuranOrTahsin(slot.mapel)) return true;
+  if (slot.temporaryClass || isAlQuranOrTahsin(slot.mapel)) return true;
 
   const isSupervisingCol = ["yes", "ya"].includes(
     (slot.selainguru1_mengawas || "").trim().toLowerCase(),

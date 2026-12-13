@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {getSchoolTodayISO} from '../domain/date';
+const sql=readFileSync('supabase/migrations/202612090005_v4_1_exrc332_leave_visibility.sql','utf8');
+const ui=readFileSync('src/components/ExamLeaveWorkspace.tsx','utf8');
+const repo=readFileSync('src/infrastructure/repositories/examLeaveRepository.ts','utf8');
+test('approval cutoff is exam date, inclusive today WIB, before pagination',()=>{assert.match(sql,/p_include_past or l.exam_date >= \(now\(\) at time zone 'Asia\/Jakarta'\)::date/);assert.ok(sql.indexOf('p_include_past or l.exam_date')<sql.indexOf('limit 50 offset p_offset'));assert.match(sql,/l.deleted_at is null/);assert.doesNotMatch(sql,/l.status in/);});
+test('history is opt-in and page resets on date, event, and history scope',()=>{assert.match(ui,/\[includePast,setIncludePast\]=useState\(false\)/);assert.match(ui,/pageScope=JSON.stringify\(\[event\?\.id,today,includePast\]\)/);assert.match(ui,/page.scope===pageScope\?page.offset:0/);assert.match(ui,/listExamLeave\(event.id,offset,includePast\)/);assert.match(repo,/p_include_past:includePast/);assert.match(ui,/listKey=JSON.stringify\(\[key,offset,revision,refresh,today,includePast\]\)/);});
+test('school date rolls at WIB midnight',()=>{assert.equal(getSchoolTodayISO(new Date('2026-12-09T16:59:59Z')),'2026-12-09');assert.equal(getSchoolTodayISO(new Date('2026-12-09T17:00:00Z')),'2026-12-10');});
+test('staff-only new RPC, existing endpoint preserved, no data mutations',()=>{assert.match(sql,/current_user_is_staff\(\)/);assert.match(sql,/revoke all on function public.ejadwal_list_exam_leave_v2\(uuid,integer,boolean\) from public,anon,authenticated/);assert.match(sql,/grant execute on function public.ejadwal_list_exam_leave_v2\(uuid,integer,boolean\) to authenticated/);assert.doesNotMatch(sql,/create or replace function public.ejadwal_list_exam_leave_v1|\b(update|insert into|delete from)\s+public\./i);});

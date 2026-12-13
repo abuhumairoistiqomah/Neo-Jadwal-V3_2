@@ -23,6 +23,7 @@ import {
   type MissingTaskActionItem,
 } from "../domain/actionCenter";
 import { SupabaseLeaveApprovalRepository } from "../infrastructure/repositories/supabaseLeaveApprovalRepository";
+import { T } from "../i18n/LanguageProvider";
 import { getErrorMessage } from "../domain/errorMessage";
 
 interface OperationalActionCenterProps {
@@ -45,7 +46,7 @@ function formatDate(value: string): string {
 function SectionHeader(props: {
   title: string;
   subtitle: string;
-  count: number;
+  count: number | string;
   onOpen: () => void;
   tone?: "amber" | "indigo" | "rose" | "sky";
 }) {
@@ -151,6 +152,7 @@ export const OperationalActionCenter: React.FC<OperationalActionCenterProps> = (
     onNavigate("lengkapi-tugas");
   };
 
+  const queueUnknown = loading || Boolean(error) || !lastUpdatedAt;
   const topPending = pendingRequests.slice(0, 5);
   const topWaiting = waitingSessions.slice(0, 5);
   const topMissing = missingTasks.slice(0, 5);
@@ -159,8 +161,8 @@ export const OperationalActionCenter: React.FC<OperationalActionCenterProps> = (
     .slice(0, 5);
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 pb-12">
-      <div className="flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm md:flex-row md:items-center md:justify-between">
+    <div className="neo-operations neo-action-center mx-auto w-full max-w-6xl space-y-6 pb-12">
+      <div className="neo-op-heading neo-op-surface flex flex-col gap-4 rounded-3xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm md:flex-row md:items-center md:justify-between">
         <div className="flex items-start gap-3">
           <button onClick={onBack} className="mt-0.5 rounded-xl border border-slate-200 p-2 text-slate-500 hover:bg-slate-50" title="Kembali">
             <ArrowLeft className="h-5 w-5" />
@@ -189,16 +191,16 @@ export const OperationalActionCenter: React.FC<OperationalActionCenterProps> = (
         </div>
       )}
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="neo-op-action-metrics grid grid-cols-2 gap-3 lg:grid-cols-5">
         <button onClick={() => onNavigate("approval-izin")} className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
           <span className="text-[10px] font-black uppercase tracking-wider text-amber-600">Pending Approval</span>
-          <div className="mt-1 text-3xl font-black text-amber-950">{summary.pendingApprovalCount}</div>
-          <div className="mt-1 text-[11px] font-bold text-amber-700">{summary.overdueApprovalCount} lewat tanggal</div>
+          <div className="mt-1 text-3xl font-black text-amber-950">{queueUnknown ? "—" : summary.pendingApprovalCount}</div>
+          <div className="mt-1 text-[11px] font-bold text-amber-700">{queueUnknown ? "—" : summary.overdueApprovalCount} lewat tanggal</div>
         </button>
         <button onClick={() => onNavigate("approval-izin")} className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
           <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600">Waiting Badal</span>
-          <div className="mt-1 text-3xl font-black text-indigo-950">{summary.waitingBadalCount}</div>
-          <div className="mt-1 text-[11px] font-bold text-indigo-700">{summary.waitingBadalTodayCount} untuk hari ini</div>
+          <div className="mt-1 text-3xl font-black text-indigo-950">{queueUnknown ? "—" : summary.waitingBadalCount}</div>
+          <div className="mt-1 text-[11px] font-bold text-indigo-700">{queueUnknown ? "—" : summary.waitingBadalTodayCount} untuk hari ini</div>
         </button>
         <button onClick={() => topMissing[0] ? openMissingTask(topMissing[0]) : onNavigate("log-pengganti")} className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
           <span className="text-[10px] font-black uppercase tracking-wider text-sky-600">Missing Task</span>
@@ -212,15 +214,15 @@ export const OperationalActionCenter: React.FC<OperationalActionCenterProps> = (
         </button>
         <div className="col-span-2 rounded-2xl border border-slate-800 bg-slate-900 p-4 text-white shadow-sm lg:col-span-1">
           <span className="text-[10px] font-black uppercase tracking-wider text-slate-300">Butuh Tindakan</span>
-          <div className="mt-1 text-3xl font-black">{summary.totalActionCount}</div>
-          <div className="mt-1 text-[11px] font-bold text-amber-300">{summary.urgentTodayCount} prioritas hari ini</div>
+          <div className="mt-1 text-3xl font-black">{queueUnknown ? "—" : summary.totalActionCount}</div>
+          <div className="mt-1 text-[11px] font-bold text-amber-300">{queueUnknown ? "—" : summary.urgentTodayCount} prioritas hari ini</div>
         </div>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="neo-op-action-queues grid gap-5 xl:grid-cols-2">
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-          <SectionHeader title="Pending Approval" subtitle="Pengajuan SUBMITTED yang belum diputuskan." count={pendingRequests.length} tone="amber" onOpen={() => onNavigate("approval-izin")} />
-          {topPending.length === 0 ? <EmptyRow text="Tidak ada izin menunggu persetujuan" /> : (
+          <SectionHeader title="Pending Approval" subtitle="Pengajuan SUBMITTED yang belum diputuskan." count={queueUnknown ? "—" : pendingRequests.length} tone="amber" onOpen={() => onNavigate("approval-izin")} />
+          {queueUnknown && topPending.length === 0 ? <p role="status" className="px-5 py-7 text-sm text-slate-500"><T>{loading ? "Memuat antrean..." : "Antrean belum terverifikasi. Periksa pesan error dan muat ulang."}</T></p> : topPending.length === 0 ? <EmptyRow text="Tidak ada izin menunggu persetujuan" /> : (
             <div className="divide-y divide-slate-100">
               {topPending.map((request) => (
                 <button key={request.id} onClick={() => onNavigate("approval-izin")} className="flex w-full items-center gap-3 px-5 py-4 text-left hover:bg-slate-50">
@@ -237,8 +239,8 @@ export const OperationalActionCenter: React.FC<OperationalActionCenterProps> = (
         </section>
 
         <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-          <SectionHeader title="Waiting Badal" subtitle="Izin APPROVED yang masih menunggu guru pengganti." count={waitingSessions.length} tone="indigo" onOpen={() => onNavigate("approval-izin")} />
-          {topWaiting.length === 0 ? <EmptyRow text="Semua slot badal sudah tertangani" /> : (
+          <SectionHeader title="Waiting Badal" subtitle="Izin APPROVED yang masih menunggu guru pengganti." count={queueUnknown ? "—" : waitingSessions.length} tone="indigo" onOpen={() => onNavigate("approval-izin")} />
+          {queueUnknown && topWaiting.length === 0 ? <p role="status" className="px-5 py-7 text-sm text-slate-500"><T>{loading ? "Memuat antrean..." : "Antrean belum terverifikasi. Periksa pesan error dan muat ulang."}</T></p> : topWaiting.length === 0 ? <EmptyRow text="Semua slot badal sudah tertangani" /> : (
             <div className="divide-y divide-slate-100">
               {topWaiting.map((session) => (
                 <button key={session.key} onClick={() => onNavigate("approval-izin")} className="flex w-full items-center gap-3 px-5 py-4 text-left hover:bg-slate-50">

@@ -19,6 +19,7 @@ interface PublicLeaveRpcRow {
   task_count?: number;
   evidence_path?: string;
   evidence_upload_token?: string;
+  converted_free_periods?: number[];
 }
 
 export interface ExistingLeaveFreeCorrection {
@@ -92,6 +93,7 @@ export class SupabasePublicLeaveRepository implements PublicLeaveRepository {
       taskCount: Number(row.task_count ?? payload.p_tasks.length),
       evidencePath: row.evidence_path,
       evidenceUploadToken: row.evidence_upload_token,
+      convertedFreePeriods: Array.isArray(row.converted_free_periods) ? row.converted_free_periods.map(Number) : [],
     };
   }
 
@@ -146,5 +148,6 @@ export async function submitStaffLeaveRequest(
     taskUploadToken:String(row.task_upload_token||''),
     taskUploadExpiresAt:String(row.task_upload_expires_at||''),
     taskCount:Number(row.task_count??payload.p_tasks.length),
+    convertedFreePeriods: Array.isArray(row.converted_free_periods) ? row.converted_free_periods.map(Number) : [],
   };
 }

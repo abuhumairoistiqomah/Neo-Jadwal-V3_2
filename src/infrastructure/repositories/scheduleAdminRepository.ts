@@ -56,7 +56,7 @@ export class ScheduleAdminRepository {
     const client = requireSupabaseClient();
     const [teachers, classes, rooms, aliases] = await Promise.all([
       client.from("teachers").select("id,full_name,short_name,legacy_name,is_active,gender").order("full_name"),
-      client.from("classes").select("id,code,display_name,is_active").order("display_name"),
+      client.from("classes").select("id,code,display_name,is_active,gender,active_from,active_until").order("display_name"),
       client.from("rooms").select("*").order("name"),
       client.from("schedule_teacher_aliases").select("alias,teacher_id").order("alias"),
     ]);
@@ -99,6 +99,18 @@ export class ScheduleAdminRepository {
     });
     if (error) throw error;
     return (data || {}) as { batch_id?: string; inserted?: number; deactivated?: number };
+  }
+
+  async publishDatedImport(rows: unknown[], clearSlots: unknown[], source: string, reason: string, roomMode: "CLEAR"|"INHERIT" = "CLEAR"): Promise<{inserted:number;archived:number;suppressed:number}> {
+    const {data,error}=await requireSupabaseClient().rpc('ejadwal_publish_dated_schedule_import_v4',{p_rows:rows,p_clear_slots:clearSlots,p_source:source,p_reviewed:true,p_reason:reason.trim(),p_room_mode:roomMode});
+    if(error)throw new Error(error.message);
+    return data as {inserted:number;archived:number;suppressed:number};
+  }
+
+  async clearDatedImportRooms(slots: {schedule_date:string;class_id:string;period:number}[]): Promise<{matched:number;changed:number}> {
+    const {data,error}=await requireSupabaseClient().rpc('ejadwal_clear_dated_rooms_v1',{p_slots:slots});
+    if(error)throw new Error(error.message);
+    return data as {matched:number;changed:number};
   }
 
   async publishSyaikhRotation(args: {
@@ -144,6 +156,14 @@ export class ScheduleAdminRepository {
     return (data || {}) as { batch_id?: string; published?: number; native_rows?: number; normal_rows?: number };
   }
 
+  async publishWeeklyDraft(changes:unknown[], version:{master:string;operational:string;school_date:string}):Promise<void>{
+    const {error}=await requireSupabaseClient().rpc('ejadwal_publish_weekly_draft_v1',{p_changes:changes,p_version:version});
+    if(error)throw new Error(error.message);
+  }
+  async swapDatedTeachers(date:string, changes:Array<{class_id:string;period:number;incidental_id:string|null;master_id:string|null;expected_teacher_ids:string[];from_teacher_id:string;to_teacher_id:string}>):Promise<void>{
+    const {error}=await requireSupabaseClient().rpc("ejadwal_swap_dated_teachers_v1",{p_date:date,p_changes:changes});
+    if(error) throw new Error(error.message);
+  }
   async upsertScheduleIncidentalSession(args: {
     rows: Array<{ incidentalId?: string | null; classId: string; period: number }>;
     scheduleDate: string;

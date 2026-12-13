@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {weeklyTeacherOptions} from '../domain/schedule/weeklyTeacherOptions';
+import {effectiveDraftDay, setDraftRows, swapDraft, type Draft} from '../domain/schedule/weeklyMultiEdit';
+import type {ScheduleItem,Teacher,LogIzinItem,KalenderAkademikItem} from '../domain/models';
+const date='2026-12-14';
+const teacher=(nama:string):Teacher=>({nama,mapel_utama:'',rumpun:'',jenjang:'',tugas_tambahan:'',keterangan:''});
+const row=(kelas:string,guru1:string,mapel='Math',jam_ke=1,mulai='07:40',selesai='08:40',guru2=''):ScheduleItem=>({id:kelas+jam_ke,kelas,guru1,guru2,guru3:'',guru4:'',guru5:'',guru6:'',kelasgabung:'Tidak',hari:'Senin',jam_ke,mulai,selesai,mapel});
+const a=row('03 INTER 1 I','A'),b=row('04 INTER 1 I','B','English');
+const teachers=['A','B','C','D','E'].map(teacher);
+function options(s:ScheduleItem[],draft:Draft={},logs:LogIzinItem[]=[],cal:KalenderAkademikItem[]=[],target=a,existing=true){const rows=effectiveDraftDay(date,s,[],logs,cal,draft);const seed=rows.find(r=>r.kelas===target.kelas&&r.jam_ke===target.jam_ke)||target;return weeklyTeacherOptions({teachers,rows,target:seed,source:existing?[seed]:[],team:[seed.guru1],index:0,date,logs});}
+const label=(o:ReturnType<typeof options>,name:string)=>o.find(x=>x.value===name)!.label;
+test('current, free and occupied candidate show lesson and class, with free first',()=>{const o=options([a,b]);assert.match(label(o,'A'),/Sesi ini: Math.*03 INTER 1 I/);assert.match(label(o,'B'),/Mengajar: English.*04 INTER 1 I.*SWAP/);assert.equal(label(o,'C'),'C — Kosong');assert.ok(o.findIndex(x=>x.value==='C')<o.findIndex(x=>x.value==='B'));});
+test('actual intervals detect overlapping different JP and ignore touching endpoints',()=>{const x=row('05 INTER 1 I','C','IPA',2,'08:30','09:30'),y=row('06 INTER 1 I','D','Arabic',2,'08:40','09:40');const o=options([a,x,y]);assert.match(label(o,'C'),/IPA.*JP 2.*05 INTER 1 I.*SWAP/);assert.equal(label(o,'D'),'D — Kosong');});
+test('combined classes appear together and only once',()=>{const x={...b,kelasgabung:'Ya'},y={...x,id:'y',kelas:'04 MQ IKHWAN'};const o=options([a,x,y]);assert.match(label(o,'B'),/04 INTER 1 I \+ 04 MQ IKHWAN/);assert.equal(label(o,'B').split('Mengajar').length,2);});
+test('status follows latest staged swap and cleared session',()=>{const c=row('05 INTER 1 I','C','Science');const d=swapDraft({},date,[b],[c],'B','C',()=> 'Pengayaan');assert.match(label(options([a,b,c],d),'B'),/Science.*05 INTER 1 I/);const cleared=setDraftRows(d,date,[c],null,'');assert.equal(label(options([a,b,c],cleared),'B'),'B — Kosong');});
+test('Badal and izin displayed separately; Badal-only duty not labelled SWAP',()=>{const log:LogIzinItem={id:'l',tanggal:date,guru_izin:'B',alasan:'Izin',jam_ke:1,kelas:b.kelas,mapel:b.mapel,guru_pengganti:'D'};const o=options([a,b],{},[log]);assert.match(label(o,'B'),/Izin: English/);assert.match(label(o,'D'),/Badal: English.*04 INTER 1 I/);assert.doesNotMatch(label(o,'D'),/SWAP/);assert.ok(o.find(x=>x.value==='B')?.warning);});
+test('suppressed classes do not count as teaching, add-to-empty does not advertise swap',()=>{const cal:KalenderAkademikItem={id:'h',tanggal_mulai:date,tanggal_selesai:date,nama_kegiatan:'Libur',tipe:'Libur',cakupan:'Kelas',kelas:b.kelas,status:'Aktif'};assert.equal(label(options([a,b],{},[],[cal]),'B'),'B — Kosong');assert.doesNotMatch(label(options([a,b],{},[],[],a,false),'B'),/SWAP/);});
+test('weekly editor uses searchable teacher picker with latest draft rows and no save on selection',()=>{const ui=readFileSync('src/components/WeeklyEffectiveEditor.tsx','utf8');assert.match(ui,/weeklyTeacherOptions\(\{teachers:source.teachers,rows,target:form.row,source:form.rows,team:form.team,index:i,date,logs:source.logs,ranking\}\)/);assert.match(ui,/<SearchableSelect className="flex-1" value=\{name\}/);assert.match(ui,/onChange=\{next=>setForm/);assert.doesNotMatch(ui,/<select aria-label=\{`Guru/);});

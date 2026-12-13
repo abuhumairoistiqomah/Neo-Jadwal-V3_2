@@ -1,0 +1,8 @@
+-- Read-only. Expect every result to be true.
+select 'broadcast tables RLS' as check_name, coalesce((select count(*)=2 and bool_and(relrowsecurity) from pg_class where oid in (to_regclass('public.schedule_broadcasts'),to_regclass('public.schedule_broadcast_classes'))),false) as ok
+union all select 'no anon table read',not has_table_privilege('anon','public.schedule_broadcasts','SELECT') and not has_table_privilege('anon','public.schedule_broadcast_classes','SELECT')
+union all select 'no authenticated direct writes',not has_table_privilege('authenticated','public.schedule_broadcasts','INSERT,UPDATE,DELETE') and not has_table_privilege('authenticated','public.schedule_broadcast_classes','INSERT,UPDATE,DELETE')
+union all select 'public class-scoped reader',has_function_privilege('anon','public.ejadwal_parent_broadcasts_v1(text)','EXECUTE') and has_function_privilege('authenticated','public.ejadwal_parent_broadcasts_v1(text)','EXECUTE')
+union all select 'staff RPC not granted to anon',not has_function_privilege('anon','public.ejadwal_manage_broadcasts_v1()','EXECUTE') and not has_function_privilege('anon','public.ejadwal_save_broadcast_v1(uuid,text,date,uuid[],boolean,timestamptz)','EXECUTE')
+union all select 'staff RPC granted to authenticated (role checked internally)',has_function_privilege('authenticated','public.ejadwal_manage_broadcasts_v1()','EXECUTE') and has_function_privilege('authenticated','public.ejadwal_save_broadcast_v1(uuid,text,date,uuid[],boolean,timestamptz)','EXECUTE')
+union all select 'no dangling class links',not exists(select 1 from public.schedule_broadcast_classes x left join public.classes c on c.id=x.class_id where c.id is null);

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Ban, CalendarDays, Edit3, Loader2, RefreshCw, RotateCcw, Save, ShieldAlert, ToggleLeft, ToggleRight, UserPlus, CheckCircle2, X, Trash2, ArchiveRestore } from "lucide-react";
+import { ArrowLeft, Ban, CalendarDays, Edit3, Loader2, RefreshCw, RotateCcw, Save, ShieldAlert, ToggleLeft, ToggleRight, UserPlus, CheckCircle2, X, Trash2, ArchiveRestore, User, Users, Layers } from "lucide-react";
+import { SubstituteConstraintBulkEditor } from "./SubstituteConstraintBulkEditor";
+import { summarizeBulkBatches, type BulkConflictMode, type BulkRestrictionDraft, type ExistingRestriction } from "../domain/substituteConstraintBulk";
 import type { Teacher, JadwalInsidentalItem, KalenderAkademikItem, LogIzinItem, ScheduleItem } from "../domain/models";
 import { findOfficialDutyNeeds, summarizeOfficialDutyCoverage, isOfficialDutyRuleDate, TEAM_TEACHING_NO_BADAL, type OfficialDutyAssignment } from "../domain/officialDutyBadal";
 import { OfficialDutyBadalRepository } from "../infrastructure/repositories/officialDutyBadalRepository";
@@ -155,6 +157,9 @@ export const SubstituteConstraintAdmin: React.FC<Props> = ({ schedules, teacherD
   // rerender the coverage list or rebuild effective school schedules.
   const [editingRow, setEditingRow] = useState<SubstituteConstraintAdminRow | null>(null);
   const [editorRevision, setEditorRevision] = useState(0);
+  // HF10: sub menu tabs. Bulk editor state lives in its own component.
+  const [inputTab, setInputTab] = useState<"INDIVIDU" | "MASSAL">("INDIVIDU");
+  const [bulkRevision, setBulkRevision] = useState(0);
 
   const canManage = Boolean(context?.roles.some((role) => role === "ADMIN" || role === "WAKASEK"));
   const teacherById = useMemo(() => new Map(teachers.map((teacher) => [teacher.id, teacher])), [teachers]);
@@ -176,6 +181,15 @@ export const SubstituteConstraintAdmin: React.FC<Props> = ({ schedules, teacherD
     : [], [activeRule, allAssignments, coverageDate]);
   const currentCoverage = useMemo(() => summarizeOfficialDutyCoverage(currentNeeds, currentAssignments, classIdByName),
     [currentNeeds, currentAssignments, classIdByName]);
+  const officialBadalCountByRule = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const assignment of allAssignments) {
+      counts.set(assignment.official_duty_constraint_id, (counts.get(assignment.official_duty_constraint_id) || 0) + 1);
+    }
+    return counts;
+  }, [allAssignments]);
+  const bulkBatches = useMemo(() => summarizeBulkBatches(rows as Array<ExistingRestriction & { batch_id?: string | null }>)
+    .filter((batch) => batch.active > 0), [rows]);
   const pastRulesCount = useMemo(() => rows.filter((row) => isPastSubstituteRule(row, schoolToday)).length, [rows, schoolToday]);
   const displayedRules = useMemo(() => filterOperationalHistory<SubstituteConstraintAdminRow>(
     rows.filter((row) => showDeletedRules || !row.deleted_at),
@@ -231,6 +245,7 @@ export const SubstituteConstraintAdmin: React.FC<Props> = ({ schedules, teacherD
   useEffect(() => { void load(); }, []);
 
   const startEdit = (row: SubstituteConstraintAdminRow) => {
+    setInputTab("INDIVIDU");
     setEditingRow(row);
     setEditorRevision((revision) => revision + 1);
     requestAnimationFrame(() => editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
@@ -250,6 +265,60 @@ export const SubstituteConstraintAdmin: React.FC<Props> = ({ schedules, teacherD
       resetForm();
       setRows(await repository.listSubstituteConstraints(true));
       await onChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveBulk = async (teacherIds: string[], draft: BulkRestrictionDraft, mode: BulkConflictMode): Promise<boolean> => {
+    if (!canManage) return false;
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await repository.bulkSaveSubstituteConstraints(teacherIds, draft, mode);
+      const [freshRows, freshAssignments] = await Promise.all([
+        repository.listSubstituteConstraints(true), badalRepository.listAllAssignments(),
+      ]);
+      setRows(freshRows);
+      setAllAssignments(freshAssignments);
+      await onChanged?.();
+      const parts = [`${result.created} restriksi dibuat`];
+      if (result.skipped) parts.push(`${result.skipped} guru dilewati`);
+      if (result.overwrittenRules) parts.push(`${result.overwrittenRules} restriksi lama dinonaktifkan (${result.coverageHidden} badal tugas resmi dibatalkan)`);
+      setMessage(`Input massal selesai: ${parts.join(", ")}.`);
+      setBulkRevision((revision) => revision + 1);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const deactivateBatch = async (batchId: string, label: string, active: number) => {
+    if (!canManage || saving) return;
+    if (!window.confirm(`NONAKTIFKAN SEMUA ${active} restriksi "${label}"?\n\nBadal tugas resmi dari restriksi ini ikut dibatalkan. Restriksi bisa diaktifkan lagi satu per satu.`)) return;
+    const response = window.prompt("Alasan menonaktifkan (wajib untuk audit):", "Kegiatan dibatalkan");
+    if (response === null) return;
+    const note = response.trim();
+    if (!note) { setError("Alasan wajib diisi agar pembatalan dapat diaudit."); return; }
+    setSaving(true);
+    setError("");
+    setMessage("");
+    try {
+      const result = await repository.deactivateSubstituteBatch(batchId, note);
+      const [freshRows, freshAssignments] = await Promise.all([
+        repository.listSubstituteConstraints(true), badalRepository.listAllAssignments(),
+      ]);
+      setRows(freshRows);
+      setAllAssignments(freshAssignments);
+      if (activeRule?.batch_id === batchId) setActiveRule(null);
+      await onChanged?.();
+      setMessage(`${result.deactivated} restriksi "${label}" dinonaktifkan. ${result.coverageHidden} badal tugas resmi dibatalkan.`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -405,7 +474,16 @@ export const SubstituteConstraintAdmin: React.FC<Props> = ({ schedules, teacherD
       {message && <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-800 text-sm font-semibold">{message}</div>}
       {error && <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-red-800 text-sm font-semibold">{error}</div>}
 
-      <SubstituteConstraintEditor
+      <div role="tablist" aria-label="Cara input restriksi" className="inline-flex rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
+        {([["INDIVIDU", "Input Individu", User], ["MASSAL", "Input Massal", Users]] as const).map(([value, label, Icon]) => (
+          <button key={value} type="button" role="tab" aria-selected={inputTab === value} onClick={() => setInputTab(value)}
+            className={`px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 ${inputTab === value ? "bg-red-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>
+            <Icon className="w-4 h-4" /> {label}
+          </button>
+        ))}
+      </div>
+
+      {inputTab === "INDIVIDU" ? <SubstituteConstraintEditor
         key={editorRevision}
         editingRow={editingRow}
         teachers={teachers}
@@ -414,17 +492,33 @@ export const SubstituteConstraintAdmin: React.FC<Props> = ({ schedules, teacherD
         editorRef={editorRef}
         onSave={save}
         onCancelEdit={resetForm}
-      />
+      /> : <SubstituteConstraintBulkEditor
+        key={bulkRevision}
+        teachers={teachers}
+        existingRows={rows}
+        officialBadalCountByRule={officialBadalCountByRule}
+        canManage={canManage}
+        saving={saving}
+        onSubmit={saveBulk}
+      />}
 
       <section className="rounded-3xl border border-slate-200 bg-white shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"><div><h2 className="font-black text-lg">Daftar Restriksi</h2><p className="text-xs text-slate-500">Restriksi yang menonaktifkan KBM dan membutuhkan badal adalah penugasan resmi (Tugas Sekolah). Pembatasan ketersediaan lain tidak otomatis diklasifikasi sebagai tugas sekolah. Nonaktif / Soft Delete membatalkan badal yang berasal dari aturan terkait; histori tetap diaudit.</p></div><div className="flex flex-wrap gap-3"><label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer"><input type="checkbox" checked={showPastRules} onChange={(event) => setShowPastRules(event.target.checked)} className="h-4 w-4 accent-red-600" /> Lihat yang sudah lewat ({pastRulesCount})</label><label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer"><input type="checkbox" checked={showDeletedRules} onChange={(event) => setShowDeletedRules(event.target.checked)} className="h-4 w-4 accent-red-600" /> Lihat soft delete ({rows.filter(r => r.deleted_at).length})</label></div></div>
         <div className="p-5 space-y-3">
+          {bulkBatches.length > 0 && <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4 space-y-2">
+            <div className="font-black text-sm text-violet-950 flex items-center gap-2"><Layers className="w-4 h-4" /> Kelompok Input Massal</div>
+            {bulkBatches.map((batch) => <div key={batch.batchId} className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl border border-violet-100 bg-white px-3 py-2">
+              <div className="text-sm"><span className="font-bold text-slate-900">{batch.reason}</span>
+                <span className="text-slate-500"> • {batch.window.constraint_type === "DATE" ? dateLabel(batch.window.specific_date) : `Mingguan ${DAYS.find(([value]) => value === batch.window.day_of_week)?.[1] || "Setiap hari"}`} • JP {batch.window.period_start}–{batch.window.period_end} • {batch.active}/{batch.total} guru aktif</span></div>
+              <button type="button" disabled={!canManage || saving} onClick={() => void deactivateBatch(batch.batchId, batch.reason, batch.active)} className="shrink-0 px-3 py-2 rounded-xl border border-rose-200 bg-white text-rose-700 hover:bg-rose-50 text-sm font-bold flex items-center gap-1 disabled:opacity-40"><ToggleLeft className="w-4 h-4" /> Nonaktifkan Semua ({batch.active})</button>
+            </div>)}
+          </div>}
           {loading ? <div className="py-10 text-center text-slate-500"><Loader2 className="w-5 h-5 animate-spin mx-auto mb-2" />Memuat restriksi...</div> : displayedRules.length === 0 ? <div className="py-10 text-center text-slate-400">{pastRulesCount > 0 && !showPastRules ? "Tidak ada aturan yang berlaku hari ini atau mendatang. Centang histori untuk melihat yang sudah lewat." : "Belum ada restriksi."}</div> : displayedRules.map((row) => {
             const teacher = teacherById.get(row.teacher_id);
             const dayLabel = DAYS.find(([value]) => value === row.day_of_week)?.[1] || "Semua Hari";
             return <div key={row.id} className={`rounded-2xl border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${row.deleted_at ? "border-slate-200 bg-slate-100 opacity-70" : row.is_active ? "border-red-200 bg-red-50/40" : "border-slate-200 bg-slate-50 opacity-70"}`}>
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2"><span className="font-black text-slate-900">{teacher?.full_name || row.teacher_id}</span><span className={`text-[10px] font-black px-2 py-1 rounded-lg ${row.override_allowed ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}`}>{row.override_allowed ? "SOFT WARNING" : "HARD BLOCK"}</span>{row.blocks_normal_teaching && row.requires_badal && <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-indigo-100 text-indigo-800">TUGAS SEKOLAH</span>}{row.blocks_normal_teaching && <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-rose-100 text-rose-800">× TIDAK MENGAJAR NORMAL</span>}{!row.is_active && !row.deleted_at && <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-slate-200 text-slate-600">NONAKTIF</span>}{row.deleted_at && <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-rose-100 text-rose-700">SOFT DELETED</span>}</div>
+                <div className="flex flex-wrap items-center gap-2"><span className="font-black text-slate-900">{teacher?.full_name || row.teacher_id}</span><span className={`text-[10px] font-black px-2 py-1 rounded-lg ${row.override_allowed ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-800"}`}>{row.override_allowed ? "SOFT WARNING" : "HARD BLOCK"}</span>{row.blocks_normal_teaching && row.requires_badal && <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-indigo-100 text-indigo-800">TUGAS SEKOLAH</span>}{row.blocks_normal_teaching && <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-rose-100 text-rose-800">× TIDAK MENGAJAR NORMAL</span>}{!row.is_active && !row.deleted_at && <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-slate-200 text-slate-600">NONAKTIF</span>}{row.deleted_at && <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-rose-100 text-rose-700">SOFT DELETED</span>}{row.batch_id && <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-violet-100 text-violet-800">MASSAL</span>}</div>
                 <div className="text-sm text-slate-700 mt-1 flex flex-wrap gap-x-3 gap-y-1"><span><T>{"JP"}</T> {row.period_start}–{row.period_end}</span><span>•</span>{row.constraint_type === "DATE" ? <span><CalendarDays className="w-3.5 h-3.5 inline mr-1" />{dateLabel(row.specific_date)}</span> : <span>{dayLabel}{row.valid_from || row.valid_until ? ` • ${dateLabel(row.valid_from)} – ${dateLabel(row.valid_until)}` : ""}</span>}</div>
                 <div className="text-xs text-slate-500 mt-1">{row.reason}</div>
                 {row.requires_badal && row.is_active && <div className="mt-1 text-xs font-bold text-indigo-700">Kebutuhan Badal • Tugas Resmi Sekolah</div>}

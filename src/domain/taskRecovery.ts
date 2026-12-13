@@ -38,3 +38,26 @@ export function findStoredTaskAccess(teacherName: string, scheduleDate: string):
     && (!item.expiresAt || new Date(item.expiresAt).getTime() > Date.now())
   )) || null;
 }
+
+/** Teacher-facing task recovery is organized by calendar date, not by JP. */
+export interface DatedPendingTask {
+  key: string;
+  tanggal: string;
+  jam_ke: number;
+}
+
+export function groupPendingTasksByDay<T extends DatedPendingTask>(sessions: T[]): Array<{ date: string; sessions: T[] }> {
+  const groups = new Map<string, T[]>();
+  for (const session of sessions) {
+    const group = groups.get(session.tanggal) || [];
+    group.push(session);
+    groups.set(session.tanggal, group);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, rows]) => ({ date, sessions: rows.sort((a, b) => a.jam_ke - b.jam_ke) }));
+}
+
+export function nextPendingTaskOnSameDay<T extends DatedPendingTask>(sessions: T[], completed: T): T | null {
+  return sessions.find((session) => session.tanggal === completed.tanggal && session.key !== completed.key) || null;
+}

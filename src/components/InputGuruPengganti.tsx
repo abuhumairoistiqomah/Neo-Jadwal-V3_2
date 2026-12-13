@@ -3,7 +3,7 @@ import {
   Teacher, ScheduleItem, LogIzinItem, JadwalInsidentalItem, MasterRuanganItem, KalenderAkademikItem,
   checkIsITBA, checkIsNative, isSameDay, isITBACoreSubject, isAlQuranOrTahsin, 
   getRoomDisplayName, resolveRoomInfo, matchRoomId,
-  getSchoolWeekDateStrings, getAcademicCalendarEvent 
+  getAcademicCalendarEvent 
 } from "../types";
 import { 
   ArrowLeft, Calendar, UserCheck, HelpCircle, Save, 
@@ -15,6 +15,7 @@ import { JAM_TIME_MAP, RECOMMENDED_WEEKLY_JP_LIMIT } from "../constants/schedule
 import { loadApprovedLeavePeriodsForDate } from "../infrastructure/repositories/approvedLeaveAvailabilityRepository";
 import type { ApprovedLeavePeriodAvailability } from "../domain/inval/recommendationPerformance";
 import { buildEffectiveScheduleForDate } from "../domain/schedule/effectiveSchedule";
+import { buildBadalWorkloads, emptyBadalWorkload, isBadalTeachingSlot, projectBadalSlots, resolveBadalWeekRows } from "../domain/inval/badalWorkload";
 import { genderPreferenceRank, type GenderPreference } from "../domain/classGender";
 import { resolveNormalTeachingBlock, type SubstituteAvailabilityStatus, type SubstituteConstraint } from "../domain/substituteAvailability";
 import { evaluateSubstituteCandidatePolicy } from "../domain/inval/candidatePolicy";
@@ -286,9 +287,9 @@ const CandidateSelectDropdown: React.FC<CandidateSelectDropdownProps> = React.me
           <div className="text-slate-300 shrink-0">|</div>
           <div className="shrink-0">
             <span className="text-slate-500 font-medium"><T>{"Beban Minggu Ini:"}</T></span>{" "}
-            <strong className="text-slate-900 font-bold">{wl.jpAsli} <T>{"JP"}</T></strong>
+            <strong className="text-slate-900 font-bold">{wl.jpEfektif} <T>{"JP"}</T></strong>
             <span className="text-slate-500 text-[10px] ml-1">
-              ({wl.jpKalender > 0 ? `-${wl.jpKalender} kal, ` : ""}-{wl.jpIzin} izn, +{wl.jpBadal} bdl = <strong className="text-slate-800 font-bold">{wl.jpEfektif} <T>{"JP"}</T></strong>)
+              ({wl.jpAsli} asli, {wl.jpKalender > 0 ? `-${wl.jpKalender} kal, ` : ""}-{wl.jpIzin} izn, +{wl.jpBadal} bdl = <strong className="text-slate-800 font-bold">{wl.jpEfektif} <T>{"JP"}</T></strong>)
             </span>
           </div>
           <div className="text-slate-300 shrink-0">|</div>
@@ -647,170 +648,16 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
     });
   }, [tanggal, schedules, jadwalInsidental, logs, kalenderAkademik]);
 
-  // Dates (Monday-Friday) for the selected week
-  const schoolWeek = useMemo(() => {
-    return getSchoolWeekDateStrings(tanggal);
-  }, [tanggal]);
-
-  // Calculate effective weekly and daily teaching workloads for all teachers
+  // Badal-only workload: one unique instructional slot per date + JP.
+  // Homeroom remains in availability, coverage and Management Analytics.
   const { teacherWeeklyLoads, teacherDailyLoads } = useMemo(() => {
-    const weeklyMap = new Map<string, { jpAsli: number; jpKalender: number; jpIzin: number; jpBadal: number; jpEfektif: number }>();
-    const dailyMap = new Map<string, { jpAsli: number; jpKalender: number; jpIzin: number; jpBadal: number; jpEfektif: number }>();
-
-    if (schoolWeek.length === 0) {
-      return { teacherWeeklyLoads: weeklyMap, teacherDailyLoads: dailyMap };
-    }
-
-    const baseSlotsMap = new Map<string, Map<string, { dateStr: string; jamKe: number; classes: string[] }>>();
-
-    schoolWeek.forEach(({ dateStr }) => {
-      const effectiveForDate = buildEffectiveScheduleForDate({
-        date: dateStr,
-        schedules,
-        jadwalInsidental,
-        logs,
-        kalenderAkademik,
-      });
-
-      // scheduledTeachers intentionally reflects the assignment after incidental
-      // inheritance but before izin/badal, exactly what jpAsli needs. One teacher
-      // can count at most once per date+JP even in team teaching / combined rows.
-      effectiveForDate.forEach((slot) => {
-        if (Number(slot.jam_ke) === 0) return;
-        slot.scheduledTeachers.forEach((teacherName) => {
-          const norm = teacherName.trim().toLowerCase();
-          if (!norm) return;
-          if (!baseSlotsMap.has(norm)) {
-            baseSlotsMap.set(norm, new Map<string, { dateStr: string; jamKe: number; classes: string[] }>());
-          }
-          const slotKey = `${dateStr}|${slot.jam_ke}`;
-          const existing = baseSlotsMap.get(norm)!.get(slotKey);
-          const className = slot.kelas || "";
-          if (existing) {
-            if (className && !existing.classes.some((item) => item.trim().toLowerCase() === className.trim().toLowerCase())) {
-              existing.classes.push(className);
-            }
-          } else {
-            baseSlotsMap.get(norm)!.set(slotKey, {
-              dateStr,
-              jamKe: Number(slot.jam_ke),
-              classes: className ? [className] : [],
-            });
-          }
-        });
-      });
-    });
-
-    const weekDateSet = new Set(schoolWeek.map(w => w.dateStr));
-
-    const izinSlotsMap = new Map<string, Set<string>>();
-    const badalSlotsMap = new Map<string, Set<string>>();
-
-    logs.forEach(log => {
-      if (!log.tanggal || !weekDateSet.has(log.tanggal)) return;
-      if (Number(log.jam_ke) === 0) return; // Skip JP-0
-
-      if (log.guru_izin) {
-        const normIzin = log.guru_izin.trim().toLowerCase();
-        if (normIzin) {
-          if (!izinSlotsMap.has(normIzin)) izinSlotsMap.set(normIzin, new Set<string>());
-          izinSlotsMap.get(normIzin)!.add(`${log.tanggal}|${log.jam_ke}`);
-        }
-      }
-
-      if (log.guru_pengganti) {
-        const normPengganti = log.guru_pengganti.trim().toLowerCase();
-        if (normPengganti) {
-          if (!badalSlotsMap.has(normPengganti)) badalSlotsMap.set(normPengganti, new Set<string>());
-          badalSlotsMap.get(normPengganti)!.add(`${log.tanggal}|${log.jam_ke}`);
-        }
-      }
-    });
-
-    teachers.forEach(t => {
-      const norm = t.nama.trim().toLowerCase();
-      
-      const teacherBaseMap = baseSlotsMap.get(norm) || new Map<string, { dateStr: string; jamKe: number; classes: string[] }>();
-      const teacherIzinSet = izinSlotsMap.get(norm) || new Set<string>();
-      const teacherBadalSet = badalSlotsMap.get(norm) || new Set<string>();
-
-      // Weekly loads
-      const weeklyJpAsli = teacherBaseMap.size;
-      let weeklyJpKalender = 0;
-      const calendarSlotKeys = new Set<string>();
-
-      teacherBaseMap.forEach(slot => {
-        const slotKey = `${slot.dateStr}|${slot.jamKe}`;
-        const isSuppressed = slot.classes.length > 0 && slot.classes.every((className) =>
-          Boolean(getAcademicCalendarEvent(slot.dateStr, className, slot.jamKe, kalenderAkademik)),
-        );
-        if (isSuppressed) {
-          weeklyJpKalender++;
-          calendarSlotKeys.add(slotKey);
-        }
-      });
-
-      // Avoid double subtracting: only count Izin if slot was NOT already cancelled by Kalender Akademik
-      let weeklyJpIzin = 0;
-      teacherIzinSet.forEach(slotKey => {
-        if (!calendarSlotKeys.has(slotKey)) {
-          weeklyJpIzin++;
-        }
-      });
-      const weeklyJpBadal = teacherBadalSet.size;
-      const weeklyJpEfektif = weeklyJpAsli - weeklyJpKalender - weeklyJpIzin + weeklyJpBadal;
-
-      weeklyMap.set(norm, {
-        jpAsli: weeklyJpAsli,
-        jpKalender: weeklyJpKalender,
-        jpIzin: weeklyJpIzin,
-        jpBadal: weeklyJpBadal,
-        jpEfektif: weeklyJpEfektif
-      });
-
-      // Daily loads for selected date (tanggal)
-      let dailyJpAsli = 0;
-      let dailyJpKalender = 0;
-      const dailyCalendarSlotKeys = new Set<string>();
-
-      teacherBaseMap.forEach(slot => {
-        if (slot.dateStr === tanggal) {
-          dailyJpAsli++;
-          const slotKey = `${slot.dateStr}|${slot.jamKe}`;
-          const isSuppressed = slot.classes.length > 0 && slot.classes.every((className) =>
-            Boolean(getAcademicCalendarEvent(slot.dateStr, className, slot.jamKe, kalenderAkademik)),
-          );
-          if (isSuppressed) {
-            dailyJpKalender++;
-            dailyCalendarSlotKeys.add(slotKey);
-          }
-        }
-      });
-
-      let dailyJpIzin = 0;
-      teacherIzinSet.forEach(slotKey => {
-        if (slotKey.startsWith(`${tanggal}|`) && !dailyCalendarSlotKeys.has(slotKey)) {
-          dailyJpIzin++;
-        }
-      });
-      let dailyJpBadal = 0;
-      teacherBadalSet.forEach(slotKey => {
-        if (slotKey.startsWith(`${tanggal}|`)) dailyJpBadal++;
-      });
-
-      const dailyJpEfektif = dailyJpAsli - dailyJpKalender - dailyJpIzin + dailyJpBadal;
-
-      dailyMap.set(norm, {
-        jpAsli: dailyJpAsli,
-        jpKalender: dailyJpKalender,
-        jpIzin: dailyJpIzin,
-        jpBadal: dailyJpBadal,
-        jpEfektif: dailyJpEfektif
-      });
-    });
-
-    return { teacherWeeklyLoads: weeklyMap, teacherDailyLoads: dailyMap };
-  }, [schoolWeek, schedules, jadwalInsidental, logs, teachers, tanggal, kalenderAkademik]);
+    const rows = resolveBadalWeekRows(tanggal, dateStr => dateStr === tanggal
+      ? effectiveSchedulesForDate
+      : buildEffectiveScheduleForDate({
+        date: dateStr, schedules, jadwalInsidental, logs, kalenderAkademik,
+      }));
+    return buildBadalWorkloads(rows, tanggal);
+  }, [schedules, jadwalInsidental, logs, tanggal, kalenderAkademik, effectiveSchedulesForDate]);
 
   // V3.11.1 performance indexes. These are rebuilt only when schedule/log inputs change,
   // never when the user types into the per-JP task textarea.
@@ -914,33 +761,11 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
       return { isConflict: false, isSameRoom: true, message: "Ruangan tujuan sama dengan ruangan saat ini." };
     }
 
-    const daySchedules = schedules.filter(s => isSameDay(s.hari, selectedDayName));
-    const todaysInc = (jadwalInsidental || []).filter(inc => inc.tanggal === tanggal);
-
-    const otherUsages: Array<{ kelas: string; mapel: string }> = [];
-
-    todaysInc.forEach(inc => {
-      if (Number(inc.jam_ke) === Number(targetRowForRelocation.jam_ke) && inc.ruangan) {
-        const incRoomId = matchRoomId(inc.ruangan, masterRuangan || []);
-        if (incRoomId === relocationTargetRoom && inc.kelas?.trim().toLowerCase() !== targetRowForRelocation.kelas.trim().toLowerCase()) {
-          otherUsages.push({ kelas: inc.kelas, mapel: inc.mapel || "Mata Pelajaran" });
-        }
-      }
-    });
-
-    if (otherUsages.length === 0) {
-      daySchedules.forEach(s => {
-        if (Number(s.jam_ke) === Number(targetRowForRelocation.jam_ke) && s.ruangan) {
-          const sRoomId = matchRoomId(s.ruangan, masterRuangan || []);
-          if (sRoomId === relocationTargetRoom && s.kelas?.trim().toLowerCase() !== targetRowForRelocation.kelas.trim().toLowerCase()) {
-            const hasInc = todaysInc.some(inc => inc.kelas?.trim().toLowerCase() === s.kelas.trim().toLowerCase() && Number(inc.jam_ke) === Number(s.jam_ke));
-            if (!hasInc) {
-              otherUsages.push({ kelas: s.kelas, mapel: s.mapel });
-            }
-          }
-        }
-      });
-    }
+    const otherUsages = effectiveSchedulesForDate.filter(s => s.isActive &&
+      Number(s.jam_ke) === Number(targetRowForRelocation.jam_ke) && !!s.ruangan &&
+      s.kelas.trim().toLowerCase() !== targetRowForRelocation.kelas.trim().toLowerCase() &&
+      matchRoomId(s.ruangan, masterRuangan || []) === relocationTargetRoom
+    ).map(s => ({kelas:s.kelas,mapel:s.mapel}));
 
     const targetRoomObj = (masterRuangan || []).find(r => r.id_ruangan === relocationTargetRoom);
     const roomName = targetRoomObj ? targetRoomObj.nama_ruangan : relocationTargetRoom;
@@ -959,7 +784,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
       isSameRoom: false,
       message: `✅ Ruangan ${roomName} TERSEDIA pada JP ${targetRowForRelocation.jam_ke}.`
     };
-  }, [enableRoomRelocation, targetRowForRelocation, relocationTargetRoom, currentRoomInfo, schedules, jadwalInsidental, selectedDayName, tanggal, masterRuangan]);
+  }, [enableRoomRelocation, targetRowForRelocation, relocationTargetRoom, currentRoomInfo, effectiveSchedulesForDate, masterRuangan]);
 
   // Handle Hour checkbox change
   const handleHourToggle = (hour: number) => {
@@ -1139,63 +964,47 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
       const pendampingClasses = dayStats?.pendampingClassesByPeriod.get(Number(jam_ke)) || [];
       const isPendampingKelasTujuan = isPendampingOfTargetClass(pendampingClasses, classTargets?.length ? classTargets : [classLabel]);
       const pendampingInfo = { pendampingClasses, isPendampingKelasTujuan };
-      const regularTeachingJamKe = dayStats?.regularTeachingJamKe || new Set<number>();
-      const savedSubstituteJamKe = recommendationDayIndex.savedSubstituteJamKeByTeacher.get(normCandName) || new Set<number>();
       const formAssignments = formAssignmentsByTeacher.get(normCandName) || [];
-      const currentFormSubstituteJamKe = formAssignments
-        .filter(ref => currentRowIndex !== undefined ? ref.rowIndex !== currentRowIndex : ref.jamKe !== jam_ke)
-        .map(ref => ref.jamKe);
       const isAlreadySelectedInFormAtPeriod = formAssignments.some(
         ref => ref.jamKe === Number(jam_ke) && (currentRowIndex === undefined || ref.rowIndex !== currentRowIndex),
       );
 
-      const allOccupiedJamKe = new Set<number>([
-        ...regularTeachingJamKe,
-        ...savedSubstituteJamKe,
-        ...currentFormSubstituteJamKe,
-      ]);
-      const totalJpCount = Array.from(allOccupiedJamKe).filter(jk => jk !== 0).length;
+      const daily = teacherDailyLoads.get(normCandName) || emptyBadalWorkload();
+      const weekly = teacherWeeklyLoads.get(normCandName) || emptyBadalWorkload();
+      const otherFormPeriods = new Set<number>();
+      const projectedFormPeriods = new Set<number>();
+      generatedRows.forEach((r, rIdx) => {
+        const isCurrentEvaluatedRow = currentRowIndex !== undefined ? rIdx === currentRowIndex : r.jam_ke === jam_ke;
+        const isSelectedInRow = normalizeTeacherKey(r.selectedPengganti) === normCandName;
+        const period = Number(r.jam_ke);
+        if (!isBadalTeachingSlot(period, r.mapel)) return;
+        if (isSelectedInRow && !isCurrentEvaluatedRow) otherFormPeriods.add(period);
+        if (isCurrentEvaluatedRow || isSelectedInRow) projectedFormPeriods.add(period);
+      });
 
+      // Ranking and preview use the same effective slots; availability checks
+      // below still block/flag overlapping regular lessons, badal and JP-0 duties.
+      const occupiedSlots = projectBadalSlots(daily, tanggal, otherFormPeriods);
+      const totalJpCount = occupiedSlots.size;
       let mengajarJp = 0;
       let pendampingJp = 0;
-      const currentFormPeriodSet = new Set(currentFormSubstituteJamKe);
-
-      allOccupiedJamKe.forEach(jk => {
-        if (jk === 0) return;
-        const inSavedLogs = savedSubstituteJamKe.has(jk);
-        const inCurrentForm = currentFormPeriodSet.has(jk);
-
-        if (inSavedLogs || inCurrentForm) {
+      occupiedSlots.forEach(key => {
+        const period = Number(key.split('|')[1]);
+        if (daily.substituteSlots.has(key) || otherFormPeriods.has(period)) {
           mengajarJp++;
-          return;
+        } else if (dayStats?.periodDutyKind.get(period) === "PENDAMPING") {
+          pendampingJp++;
+        } else {
+          mengajarJp++;
         }
-
-        const dutyKind = dayStats?.periodDutyKind.get(jk);
-        if (dutyKind === "PENDAMPING") pendampingJp++;
-        if (dutyKind === "MENGAJAR") mengajarJp++;
       });
 
       const isPendampingOnDay = dayStats?.isPendampingOnDay || false;
       const isBusy = dayStats?.busyPeriods.has(Number(jam_ke)) || false;
       // Fail closed until the authoritative approved-period read succeeds.
       const isAbsentAtPeriod = !approvedPeriodsReady || (absentJamKeByTeacher.get(normCandName)?.has(Number(jam_ke)) || false);
-
-      const daily = teacherDailyLoads.get(normCandName) || { jpAsli: 0, jpKalender: 0, jpIzin: 0, jpBadal: 0, jpEfektif: 0 };
-      const weekly = teacherWeeklyLoads.get(normCandName) || { jpAsli: 0, jpKalender: 0, jpIzin: 0, jpBadal: 0, jpEfektif: 0 };
-
-      const projectedFormPeriods = new Set<number>();
-      generatedRows.forEach((r, rIdx) => {
-        const isCurrentEvaluatedRow = currentRowIndex !== undefined ? rIdx === currentRowIndex : r.jam_ke === jam_ke;
-        const isSelectedInRow = normalizeTeacherKey(r.selectedPengganti) === normCandName;
-        if (!isCurrentEvaluatedRow && !isSelectedInRow) return;
-
-        const period = Number(r.jam_ke);
-        if (!savedSubstituteJamKe.has(period)) projectedFormPeriods.add(period);
-      });
-      const formAddedSlotsCount = projectedFormPeriods.size;
-
-      const projectedDailyJP = daily.jpEfektif + formAddedSlotsCount;
-      const projectedWeeklyJP = weekly.jpEfektif + formAddedSlotsCount;
+      const projectedDailyJP = projectBadalSlots(daily, tanggal, projectedFormPeriods).size;
+      const projectedWeeklyJP = projectBadalSlots(weekly, tanggal, projectedFormPeriods).size;
       const dailyLoadObj = { ...daily, projectedJP: projectedDailyJP };
       const weeklyLoadObj = { ...weekly, projectedJP: projectedWeeklyJP };
 
@@ -1249,7 +1058,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
         return {
           teacher: candidate, eligible: false, isAbsentAtPeriod, isPendamping: false, ...pendampingInfo, isPendampingOnDay,
           jpCount: totalJpCount, mengajarJp, pendampingJp, dailyLoad: dailyLoadObj, weeklyLoad: weeklyLoadObj,
-          score: -999, reasons: ["Sedang mengajar kelas reguler"], genderPreference,
+          score: -999, reasons: [(dayStats?.scheduleByPeriod.get(Number(jam_ke)) || []).filter(s=>s.isActive&&s.temporaryClass).length ? `Sedang bertugas kelas sementara JP ${jam_ke}: ${(dayStats?.scheduleByPeriod.get(Number(jam_ke)) || []).filter(s=>s.isActive&&s.temporaryClass).map(s=>`${s.kelas} (${s.mapel})`).join(" / ")}` : "Sedang mengajar kelas reguler / insidental"], genderPreference,
           constraintStatus: constraintAvailability.status, constraintReasons, constraintIds,
           requiresConstraintOverride: constraintAvailability.requiresOverride,
         };
@@ -1662,7 +1471,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
     }
 
     if (readOnlyPreview) {
-      setErrorMessage("Shadow preview V3.10 bersifat read-only. Simpan badal belum dipindahkan ke Supabase pada checkpoint ini.");
+      setErrorMessage("Halaman ini sedang dalam mode pratinjau sehingga badal belum dapat disimpan. Muat ulang halaman lalu coba lagi.");
       return;
     }
 
@@ -1773,7 +1582,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="neo-operations neo-inval space-y-6">
       {/* Back Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
@@ -1792,8 +1601,8 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
       </div>
 
       {/* Main Container */}
-      <div className="bg-white rounded-2xl border border-gray-100 p-6 shadow-sm">
-        <div className="mb-6 pb-6 border-b border-gray-50">
+      <div className="neo-op-surface bg-white rounded-2xl border border-gray-100 p-4 sm:p-6 shadow-sm">
+        <div className="neo-op-heading mb-6 pb-6 border-b border-gray-50">
           <h2 className="text-xl font-bold text-gray-800 flex items-center gap-2">
             <UserCheck className="w-5 h-5 text-indigo-500" />
             {officialDutySlots ? "Tentukan Badal • Tugas Resmi Sekolah" : approvedWaitingSession ? "Tentukan Badal • Izin Disetujui" : "Input Guru Pengganti (Inval)"}
@@ -1841,6 +1650,9 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
           {dutyState.error ? `Tidak dapat membaca penugasan kegiatan: ${dutyState.error}. Rekomendasi badal diblokir untuk keamanan.` : 'Memverifikasi penugasan kegiatan dan libur pengganti…'}
         </div>}
         <form onSubmit={handleSubmit} className="space-y-6">
+          <ol className="neo-op-steps" aria-label="Badal">
+            {["Data izin", "Pilih guru Badal", "Simpan penugasan"].map((label, index) => <li key={label} aria-current={index === (generatedRows.length ? (generatedRows.every(row => Boolean(row.selectedPengganti)) ? 2 : 1) : 0) ? "step" : undefined}><span className="neo-op-step-number" aria-hidden="true">{index + 1}</span><span className="neo-op-step-label"><T>{label}</T></span></li>)}
+          </ol>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             
             {/* Field A: Tanggal */}
@@ -2139,7 +1951,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
               type="button"
               id="generate-replacement-rows"
               onClick={handleGenerate}
-              className="w-full sm:w-auto px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 text-sm"
+              className="neo-op-primary w-full sm:w-auto px-6 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md transition-colors flex items-center justify-center gap-2 text-sm"
             >
               <Plus className="w-4 h-4" />
               {officialDutySlots ? "Analisis Kebutuhan Badal" : approvedWaitingSession ? "Analisis Badal Pengajuan Izin" : "Generate Baris Pengganti"}
@@ -2165,6 +1977,11 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
                 </span>
               </div>
 
+              <div className="neo-op-progress" role="status">
+                <div className="neo-op-progress-label"><strong><T>{"Pilihan pengganti"}</T></strong><span>{generatedRows.filter(row => Boolean(row.selectedPengganti)).length} / {generatedRows.length} <T>{"sesi"}</T></span></div>
+                <progress max={generatedRows.length} value={generatedRows.filter(row => Boolean(row.selectedPengganti)).length} aria-label="Badal"/>
+                <p><T>{"Jumlah pilihan, bukan konfirmasi validasi atau penyimpanan."}</T></p>
+              </div>
               {/* Grid of Slots to fill */}
               <div className="space-y-4">
                 {generatedRows.map((row, index) => {
@@ -2174,7 +1991,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
                   return (
                     <div 
                       key={`${row.jam_ke}-${row.kelas}-${index}`}
-                      className="p-5 bg-gray-50 border border-gray-200/60 hover:border-indigo-100 rounded-2xl transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      className="neo-op-assignment p-3 sm:p-5 bg-gray-50 border border-gray-200/60 hover:border-indigo-100 rounded-2xl transition-colors flex flex-col lg:flex-row lg:items-center justify-between gap-4"
                     >
                       
                       {/* Left: Info about what's missing */}
@@ -2265,8 +2082,8 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
                                     <div className="flex items-center gap-2 font-bold">
                                       <UserCheck className="w-4 h-4 text-indigo-600 shrink-0" />
                                       <span className="text-sm font-bold text-gray-900">{selectedCand.teacher.nama}</span>
-                                      <span className="text-[10px] bg-emerald-100 text-emerald-800 font-extrabold px-2 py-0.5 rounded-full border border-emerald-200">
-                                        Available
+                                      <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full border ${selectedCand.eligible && !selectedCand.isAbsentAtPeriod && selectedCand.constraintStatus === "AVAILABLE" ? "bg-emerald-100 text-emerald-800 border-emerald-200" : "bg-amber-100 text-amber-900 border-amber-300"}`}>
+                                        {selectedCand.eligible && !selectedCand.isAbsentAtPeriod && selectedCand.constraintStatus === "AVAILABLE" ? "Available" : "Periksa bentrok / restriksi"}
                                       </span>
                                     </div>
 
@@ -2281,7 +2098,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
                                       <div>
                                         <span className="text-slate-500 font-bold"><T>{"Beban Minggu Ini:"}</T> </span>
                                         <span className="font-extrabold text-slate-900 bg-white/90 px-2 py-0.5 rounded border border-slate-200">
-                                          {wl.jpAsli} JP | -{wl.jpIzin} izin | +{wl.jpBadal} badal = {wl.jpEfektif} <T>{"JP"}</T>
+                                          {wl.jpAsli} JP | -{wl.jpKalender} kal | -{wl.jpIzin} izin | +{wl.jpBadal} badal = {wl.jpEfektif} <T>{"JP"}</T>
                                         </span>
                                       </div>
                                     </div>
@@ -2340,7 +2157,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
                                       <div>
                                         <span className="text-slate-500 font-bold"><T>{"Beban Minggu Ini:"}</T> </span>
                                         <span className="font-extrabold text-slate-900 bg-gray-50 px-2 py-0.5 rounded border border-gray-200">
-                                          {wl.jpAsli} JP | -{wl.jpIzin} izin | +{wl.jpBadal} badal = {wl.jpEfektif} <T>{"JP"}</T>
+                                          {wl.jpAsli} JP | -{wl.jpKalender} kal | -{wl.jpIzin} izin | +{wl.jpBadal} badal = {wl.jpEfektif} <T>{"JP"}</T>
                                         </span>
                                       </div>
                                     </div>
@@ -2636,7 +2453,7 @@ export const InputGuruPengganti: React.FC<InputGuruPenggantiProps> = ({
               </div>}
 
               {/* Submit Button */}
-              <div className="pt-4 border-t border-gray-50 flex justify-end">
+              <div className="neo-op-save pt-4 border-t border-gray-50 flex justify-end">
                 <button
                   type="submit"
                   id="submit-replacement-logs"

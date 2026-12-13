@@ -81,7 +81,7 @@ test('RC4.4.3 MQ confirmation is ignored if recipient, coverage, class or subjec
 
 test('RC4.4.3 form refreshes public Supabase snapshot without parent component unmount',()=>{
   const form=src('components/LeaveRequestForm.tsx');
-  assert.match(form,/new SupabasePublicScheduleRepository\(\)\.loadPublicState\(\)/);
+  assert.match(form,/new SupabasePublicScheduleRepository\(\)\.loadLeaveDay\(scheduleDate, \{ force: scheduleRefresh > 0 \}\)/);
   assert.match(form,/scheduleLoading \|\| scheduleError \|\| !freshSchedule/);
   assert.match(form,/setExplicitSelectedKeys\(new Set\(\)\)/);
   assert.match(form,/Perbarui jadwal/);

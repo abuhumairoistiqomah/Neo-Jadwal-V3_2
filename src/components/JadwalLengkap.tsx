@@ -1,3 +1,4 @@
+import { ScheduleDayFocus, ScheduleScrollHint, type ScheduleFocus } from "./ui/ScheduleDayFocus";
 import React, { useMemo, useState } from "react";
 import type { JadwalInsidentalItem, KalenderAkademikItem, LogIzinItem } from "../domain/models";
 import { buildTeacherWeeklyView, teacherWeekDays, type TeacherWeekRow, type TeacherWeeklyMode } from "../domain/schedule/teacherWeeklyView";
@@ -25,6 +26,8 @@ interface JadwalLengkapProps {
   selectedTeacher: string;
   setSelectedTeacher: (name: string) => void;
   onBack: () => void;
+  isAdmin?: boolean;
+  onEditSchedule?: (items:ScheduleItem[], options:{initialDate?:string;datedOnly?:boolean})=>void;
 }
 
 
@@ -39,12 +42,15 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
   selectedTeacher,
   setSelectedTeacher,
   onBack,
+  isAdmin=false, onEditSchedule,
 }) => {
   const {t,language} = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
   const [scheduleMode, setScheduleMode] = useState<TeacherWeeklyMode>("EFFECTIVE");
   const [weekOffset, setWeekOffset] = useState(0);
+  const [dayFocus,setDayFocus] = useState<ScheduleFocus>("all");
   const weekDays = useMemo(() => teacherWeekDays(schoolToday, weekOffset), [schoolToday, weekOffset]);
+  const focusDates = useMemo(() => Object.fromEntries(weekDays.map(day=>[day.name,day.dateStr])),[weekDays]);
   const weekRange = displaySchoolWeekRange(weekDays[0].dateStr, weekDays[4].dateStr, language);
   const [isDownloadingTeacherPng, setIsDownloadingTeacherPng] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -195,7 +201,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="neo-schedule-page space-y-5">
       {/* Navigation Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <button
@@ -213,7 +219,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
       </div>
 
       {/* Main Section */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+      <div className="neo-schedule-surface bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         {/* Search Bar / Switcher */}
         <div className="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-100">
           <div>
@@ -265,9 +271,9 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
 
         {selectedTeacher ? (
           <div className="space-y-6">
-            <div className="rounded-2xl border border-blue-100 bg-blue-50/40 p-4 space-y-3">
+            <div className="neo-schedule-toolbar rounded-2xl border border-blue-100 bg-blue-50/40 p-4 space-y-3">
               <div className="flex flex-wrap gap-2" role="group" aria-label="Mode jadwal guru">
-                <button type="button" onClick={() => setScheduleMode("MASTER")} aria-pressed={scheduleMode === "MASTER"} className={`rounded-xl px-4 py-2 text-sm font-bold ${scheduleMode === "MASTER" ? "bg-blue-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}>Jadwal Normal</button>
+                <button type="button" onClick={() => setScheduleMode("MASTER")} aria-pressed={scheduleMode === "MASTER"} className={`rounded-xl px-4 py-2 text-sm font-bold ${scheduleMode === "MASTER" ? "bg-blue-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}><T>{"Jadwal Normal"}</T></button>
                 <button type="button" onClick={() => setScheduleMode("EFFECTIVE")} aria-pressed={scheduleMode === "EFFECTIVE"} className={`rounded-xl px-4 py-2 text-sm font-bold ${scheduleMode === "EFFECTIVE" ? "bg-blue-600 text-white" : "bg-white text-slate-600 border border-slate-200"}`}><T>{"Jadwal Insidental"}</T></button>
               </div>
               {scheduleMode === "EFFECTIVE" && <div className="flex flex-wrap items-center gap-3">
@@ -279,7 +285,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
               </div>}
             </div>
             {/* Teacher Header and JP summary */}
-            <div id="teacher-timetable-summary" className="flex flex-col sm:flex-row justify-between items-start sm:items-center p-5 bg-slate-50 rounded-2xl gap-4">
+            <div id="teacher-timetable-summary" className="neo-schedule-profile flex flex-col sm:flex-row justify-between items-start sm:items-center p-5 bg-slate-50 rounded-2xl gap-4">
               <div>
                 <div className="flex items-center gap-2">
                   <h3 className="text-lg font-bold text-slate-800">{selectedTeacher}</h3>
@@ -349,7 +355,9 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
             </div>
 
             {/* DESKTOP 2D GRID TABLE */}
-            <div id="teacher-timetable-grid" className="hidden md:block overflow-x-auto rounded-xl border border-slate-200">
+            <ScheduleScrollHint/>
+            <ScheduleDayFocus value={dayFocus} onChange={setDayFocus} dates={scheduleMode === "EFFECTIVE" ? focusDates : undefined} today={schoolToday}/>
+            <div id="teacher-timetable-grid" tabIndex={0} role="region" aria-label={t("Jadwal Pribadi")} className="neo-schedule-grid neo-freeze-first hidden md:block overflow-x-auto rounded-xl border border-slate-200">
               <table className="w-full border-collapse text-left table-fixed min-w-[950px]">
                 <colgroup>
                   <col className="w-28" />
@@ -375,8 +383,9 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                 <tbody className="divide-y divide-slate-200">
                   {HARI_LIST.map(hari => (
                     <tr key={hari} className="hover:bg-slate-50/50 transition-colors">
-                      <td className="p-4 font-bold text-slate-700 bg-slate-50/50 text-center border-r border-slate-200">
+                      <td data-neo-freeze="true" data-neo-today={scheduleMode === "EFFECTIVE" && focusDates[hari] === schoolToday ? "true" : undefined} className="p-4 font-bold text-slate-700 bg-slate-50/50 text-center border-r border-slate-200">
                         {t(hari)}
+                        {scheduleMode === "EFFECTIVE" && <div className="neo-day-date">{focusDates[hari]}</div>}
                       </td>
                       {JAM_LIST.map(jam => {
                         const items = scheduleMap[hari][jam] || [];
@@ -422,6 +431,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                           const displayKelas = uniqueKelas.join(" & ");
                           const firstItem = items[0];
                           const annotations = getTeacherWeekSlotAnnotations(items, scheduleMode);
+                          const isCalendarHolidaySlot = scheduleMode === "EFFECTIVE" && items.some((item) => (item as TeacherWeekRow).weekStatus === "KALENDER");
 
                           let cellClasses = "";
                           let badge = null;
@@ -498,10 +508,24 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                               className={`p-3 border-r border-slate-200 last:border-0 text-center transition-all cursor-pointer hover:bg-slate-100/90 hover:scale-[1.01] hover:shadow-xs active:scale-95 ${cellClasses}`}
                               title="Klik untuk detail pelajaran & pengampu"
                             >
-                              <div data-teacher-export-subject="true" data-export-expand-text="true" className="font-extrabold text-xs sm:text-sm leading-tight">{displayMapel}</div>
-                              {annotations.statusLabels.map((status) => <div key={status} className="mt-1 text-[9px] font-black uppercase break-words">{status}</div>)}
-                              {annotations.operationalDetails.map((detail) => <div key={detail} className="text-[9px] leading-tight mt-1 break-words">{detail}</div>)}
-                              {annotations.specialNotes.map((note) => <div key={note} className="text-[9px] leading-tight mt-1 break-words">Keterangan Khusus: {note}</div>)}
+                              <div
+                                data-teacher-export-subject="true"
+                                data-export-expand-text="true"
+                                className={isCalendarHolidaySlot ? "text-[10px] sm:text-xs leading-tight font-medium opacity-90" : "font-extrabold text-xs sm:text-sm leading-tight"}
+                              >
+                                {displayMapel}
+                              </div>
+                              {annotations.statusLabels.map((status) => (
+                                <div key={status} className={isCalendarHolidaySlot ? "mt-1 text-[10px] font-black uppercase tracking-wide break-words" : "mt-1 text-[9px] font-black uppercase break-words"}>
+                                  {status}
+                                </div>
+                              ))}
+                              {annotations.operationalDetails.map((detail) => (
+                                <div key={detail} className={isCalendarHolidaySlot ? "text-xs sm:text-sm font-extrabold leading-tight mt-1 break-words" : "text-[9px] leading-tight mt-1 break-words"}>
+                                  {detail}
+                                </div>
+                              ))}
+                              {!isCalendarHolidaySlot && annotations.specialNotes.map((note) => <div key={note} className="text-[9px] leading-tight mt-1 break-words">Keterangan Khusus: {note}</div>)}
                               <div data-teacher-export-class="true" data-export-expand-text="true" className="text-xs font-bold mt-1 opacity-90">Kelas {displayKelas}</div>
                               <div className="text-[10px] mt-0.5 opacity-75">
                                 {(() => {
@@ -562,8 +586,8 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
             </div>
 
             {/* MOBILE LAYOUT (LIST CARD PER HARI) */}
-            <div className="block md:hidden space-y-4">
-              {HARI_LIST.map(hari => {
+            <div className="neo-schedule-days block md:hidden space-y-4">
+              {HARI_LIST.filter(hari=>dayFocus==="all"||hari===dayFocus).map(hari => {
                 const daySlots = JAM_LIST.map(jam => ({
                   jam,
                   items: scheduleMap[hari][jam] || []
@@ -573,8 +597,8 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
 
                 return (
                   <div key={hari} className="border border-slate-200 rounded-xl overflow-hidden shadow-sm">
-                    <div className="bg-slate-50 px-4 py-3 border-b border-slate-200 flex justify-between items-center">
-                      <span className="font-bold text-slate-800">{t(hari)}</span>
+                    <div className="neo-day-header bg-slate-50 px-4 py-3 border-b border-slate-200 flex justify-between items-center" data-neo-today={scheduleMode === "EFFECTIVE" && focusDates[hari] === schoolToday ? "true" : undefined}>
+                      <div><span className="font-bold text-slate-800">{t(hari)}</span>{scheduleMode === "EFFECTIVE" && <div className="neo-day-date">{focusDates[hari]}</div>}</div>
                       <span className="text-xs text-blue-600 bg-blue-50 font-semibold px-2 py-0.5 rounded-full">
                         {daySlots.filter(s => s.items.length > 0).length} Sesi
                       </span>
@@ -625,6 +649,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                             const displayKelas = uniqueKelas.join(" & ");
                             const firstItem = items[0];
                             const annotations = getTeacherWeekSlotAnnotations(items, scheduleMode);
+                          const isCalendarHolidaySlot = scheduleMode === "EFFECTIVE" && items.some((item) => (item as TeacherWeekRow).weekStatus === "KALENDER");
 
                             let bgClasses = "";
                             let badge = null;
@@ -717,16 +742,14 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
                                       return firstItem.mulai && firstItem.selesai ? `${firstItem.mulai} - ${firstItem.selesai}` : JAM_TIME_MAP[jam];
                                     })()}
                                   </span>
-                                  <h4 className="font-bold text-sm mt-1 break-words">{displayMapel}</h4>
-                                  {/* Same operational facts as the desktop grid: do not hide
-                                      supervisory notes or dated assignment reasons on mobile. */}
+                                  <h4 className={isCalendarHolidaySlot ? "text-xs font-medium mt-1 break-words opacity-90" : "font-bold text-sm mt-1 break-words"}>{displayMapel}</h4>
                                   {annotations.statusLabels.map((status) => (
-                                    <div key={status} className="mt-1 text-[10px] font-extrabold uppercase leading-snug break-words">{status}</div>
+                                    <div key={status} className={isCalendarHolidaySlot ? "mt-1 text-xs font-black uppercase tracking-wide leading-snug break-words" : "mt-1 text-[10px] font-extrabold uppercase leading-snug break-words"}>{status}</div>
                                   ))}
                                   {annotations.operationalDetails.map((detail) => (
-                                    <p key={detail} className="mt-1 text-xs font-medium leading-relaxed whitespace-normal break-words">{detail}</p>
+                                    <p key={detail} className={isCalendarHolidaySlot ? "mt-1 text-sm font-extrabold leading-snug whitespace-normal break-words" : "mt-1 text-xs font-medium leading-relaxed whitespace-normal break-words"}>{detail}</p>
                                   ))}
-                                  {annotations.specialNotes.map((note) => (
+                                  {!isCalendarHolidaySlot && annotations.specialNotes.map((note) => (
                                     <p key={note} className="mt-1 text-xs leading-relaxed whitespace-normal break-words">Keterangan Khusus: {note}</p>
                                   ))}
                                   <div className="mt-1">{badge}</div>
@@ -980,7 +1003,8 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
             </div>
 
             {/* Modal Footer */}
-            <div className="bg-slate-50 px-6 py-4 border-t border-slate-100 flex justify-end shrink-0">
+            <div className="bg-slate-50 px-6 py-4 border-t border-slate-100 flex justify-end gap-2 shrink-0">
+              {isAdmin && onEditSchedule && scheduleMode === "EFFECTIVE" && selectedDetail.items.some(r=>r.weekStatus==="INSIDENTAL" || r.weekStatus==="NORMAL") && <div className="flex flex-wrap gap-1">{selectedDetail.items.filter(r=>r.weekStatus==="INSIDENTAL"||r.weekStatus==="NORMAL").map(r=><button key={r.id} className="rounded-lg bg-blue-600 px-3 py-2 text-white text-xs font-bold" onClick={()=>{onEditSchedule([r],{initialDate:r.weekDate,datedOnly:true});setSelectedDetail(null);}}>Edit {r.kelas}</button>)}</div>}
               <button
                 onClick={() => setSelectedDetail(null)}
                 className="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-5 py-2.5 rounded-xl transition-all"

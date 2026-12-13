@@ -1,7 +1,7 @@
 import type { Session, User } from "@supabase/supabase-js";
 import { requireSupabaseClient } from "../supabase/client";
 
-export type AppRole = "TEACHER" | "WAKASEK" | "ADMIN";
+export type AppRole = "TEACHER" | "WAKASEK" | "ADMIN" | "EXAM_COMMITTEE";
 
 export interface CurrentUserContext {
   user: User;
@@ -57,7 +57,7 @@ export async function getCurrentUserContext(): Promise<CurrentUserContext | null
   const roles = (roleRows || [])
     .map((row: { role?: string | null }) => row.role)
     .filter((role: unknown): role is AppRole =>
-      role === "TEACHER" || role === "WAKASEK" || role === "ADMIN",
+      role === "TEACHER" || role === "WAKASEK" || role === "ADMIN" || role === "EXAM_COMMITTEE",
     );
 
   return {

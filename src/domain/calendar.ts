@@ -2,6 +2,15 @@ import type { KalenderAkademikItem } from "./models";
 import { isClassMatch } from "./class";
 import { isDateInRange } from "./date";
 
+/** RC3.6 uses a technical class/date/JP marker to prevent fallback to master.
+ * The public scoped API does not expose admin_group_code; match the exact legacy
+ * marker signature (name/type/scope/single date/single JP), not arbitrary events. */
+export function isDatedImportEmptySlot(event: KalenderAkademikItem | null | undefined): boolean {
+  return !!event && event.nama_kegiatan === 'JP kosong — Impor Jadwal' && event.tipe === 'Perubahan Jadwal'
+    && event.cakupan === 'Kelas' && !!event.kelas && event.tanggal_mulai === event.tanggal_selesai
+    && event.jp_mulai != null && event.jp_mulai === event.jp_selesai;
+}
+
 /**
  * Checks if academic calendar event is active
  */
@@ -117,16 +126,18 @@ export function getAcademicCalendarEvent(
 ): KalenderAkademikItem | null {
   if (!dateStr || !kalenderAkademik || kalenderAkademik.length === 0) return null;
 
+  let emptySlot: KalenderAkademikItem | null = null;
   for (const item of kalenderAkademik) {
     if (!isAcademicCalendarActive(item)) continue;
     if (!isDateInRange(dateStr, item.tanggal_mulai, item.tanggal_selesai)) continue;
     if (!isClassCoveredByEvent(item, className)) continue;
     if (!isJpCoveredByEvent(item, jamKe)) continue;
 
+    if (isDatedImportEmptySlot(item)) { emptySlot = item; continue; }
     return item;
   }
 
-  return null;
+  return emptySlot;
 }
 
 /**

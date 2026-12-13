@@ -48,6 +48,8 @@ export interface ResolvedRoomInfo {
 
 
 export interface ScheduleItem {
+  /** Explicit temporary-class assignment, not a transferable ITBA companion duty. */
+  temporaryClass?: boolean;
   id: string;
   kelas: string;
   hari: string;
@@ -90,6 +92,7 @@ export interface LogIzinItem {
 }
 
 export interface JadwalInsidentalItem {
+  temporaryClass?: boolean;
   id: string;
   tanggal: string; // YYYY-MM-DD
   kelas: string;
@@ -114,6 +117,10 @@ export interface JadwalInsidentalItem {
   replaceTeachers?: boolean;
   /** Technical provenance, never shown as incidental description. */
   copiedFromIncidentalId?: string;
+  /** An explicitly provided special note, including an empty string that suppresses inherited notes. */
+  specialNoteOverridden?: boolean;
+  /** Explicit empty room; do not inherit master room. */
+  roomCleared?: boolean;
   /** Dated class-mode flag was actually set (false is a valid override). */
   classModeOverridden?: boolean;
 }
@@ -146,6 +153,8 @@ export type ActivePage =
   | "statistik"
   | "rekap-guru"
   | "master-data"
+  | "temporary-classes"
+  | "schedule-dated-import"
   | "schedule-import"
   | "schedule-syaikh-import"
   | "schedule-incidental"
@@ -154,7 +163,22 @@ export type ActivePage =
   | "operational-calendar"
   | "education-calendar"
   | "education-calendar-admin"
-  | "schedule-control-center";
+  | "schedule-control-center"
+  | "exam-periods"
+  | "exam-import"
+  | "exam-supervisor-broadcast"
+  | "exam-dashboard"
+  | "exam-personal"
+  | "exam-class"
+  | "exam-room"
+  | "exam-leave"
+  | "exam-leave-approval"
+  | "exam-badal"
+  | "exam-availability"
+  | "exam-log"
+  | "exam-analytics"
+  | "exam-committee"
+  | "exam-controlling";
 
 
 export interface KalenderAkademikItem {
