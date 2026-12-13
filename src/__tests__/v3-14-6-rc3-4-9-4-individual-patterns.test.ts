@@ -77,6 +77,6 @@ test('RPC v2 retains staff checks, uses stored request type and restricts anonym
   const sql320=readFileSync(`${root}/supabase/migrations/202610220001_v3_20_leave_classification.sql`,'utf8');
   assert.match(sql320,/ejadwal_teacher_leave_profile_v2/);
   assert.match(sql320,/current_user_is_staff\(\)/);
-  assert.match(ui,/https:\/\/wa\.me\/6281325245959/);
-  assert.match(ui,/Bukti Izin dari Manajemen/);
+  assert.match(ui,/https:\/\/wa\.me\/\$\{MANAGEMENT_LEAVE_WHATSAPP\}/);
+  assert.match(ui,/Pengajuan dicatat sebelum WhatsApp dibuka/);
 });

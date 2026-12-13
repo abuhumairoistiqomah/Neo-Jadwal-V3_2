@@ -70,10 +70,10 @@ test('SQL enforces authenticated staff, transaction-level correction and audited
   assert.doesNotMatch(sql,/grant execute[^;]+to anon/i);
 });
 
-test('public proof requirement unchanged; direct staff submission is explicitly opt-in to approval',()=>{
+test('public WA submission supersedes proof-first; direct staff submission remains explicitly opt-in to approval',()=>{
   const form=read('src/components/LeaveRequestForm.tsx');
   const migration=read('supabase/migrations/202610180002_v3_17_2_leave_maintenance_staff_submission.sql');
-  assert.match(form,/!staffDirect && !evidenceFile/);
+  assert.match(form,/await repository\.submit\(payload\)/);
   assert.match(form,/submitStaffLeaveRequest\(payload,staffApproveNow,staffOralNote\)/);
   assert.match(form,/Catatan persetujuan lisan wajib diisi/);
   assert.match(migration,/p_approve_now boolean default false/);

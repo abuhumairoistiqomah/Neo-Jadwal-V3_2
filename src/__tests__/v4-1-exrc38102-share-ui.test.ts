@@ -28,11 +28,11 @@ test('public multiple BC resolves newest eligible without admin selection',()=>{
  assert.equal(activeBroadcasts(rows,new Date('2026-12-13T03:00:00Z'))[0].id,'b');
  assert.match(panel,/const chosen=simple\?active\[0\]:/);
 });
-test('one-click share uses native media or encoded WA text and same image download',()=>{
+test('one-click share uses native media or encoded WA text and same file download',()=>{
  const handler=panel.slice(panel.indexOf(' const shareSimple='),panel.indexOf(' if(simple){'));
  assert.match(handler,/if\(sharing\)return/);assert.match(handler,/if\(!validNow\(\)\)\{setRows/);
  assert.match(handler,/if\(supported&&failedNativeKey!==key\)\{share\(\);return;\}/);
- assert.match(handler,/downloadParentPngFile\(file\)/);
+ assert.match(handler,/downloadParentFile\(file\)/);
  assert.match(handler,/https:\/\/wa\.me\/\?text=\$\{encodeURIComponent\(caption\)\}/);
  assert.match(handler,/noopener noreferrer/);
  assert.doesNotMatch(handler,/await /);

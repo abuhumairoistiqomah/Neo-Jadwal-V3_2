@@ -63,6 +63,6 @@ test('staff-only RPC, no anon access, and safe public WA shortcut',()=>{
   assert.match(sql,/current_user_is_staff\(\)/);
   assert.match(sql,/revoke all on function public\.ejadwal_teacher_leave_profile_v1\(uuid,date,date\) from public,anon/);
   assert.match(app,/id: "teacher-statistics".*adminOnly: true/);
-  assert.match(form,/https:\/\/wa\.me\/6281325245959/);
-  assert.match(form,/target="_blank" rel="noopener noreferrer"/);
+  assert.match(form,/https:\/\/wa\.me\/\$\{MANAGEMENT_LEAVE_WHATSAPP\}/);
+  assert.match(form,/window\.location\.assign\(target\)/);
 });

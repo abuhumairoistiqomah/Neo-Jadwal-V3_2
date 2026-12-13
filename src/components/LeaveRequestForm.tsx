@@ -12,7 +12,6 @@ import {
   Paperclip,
   UploadCloud,
   Link2,
-  MessageCircle,
 } from "lucide-react";
 import type {
   JadwalInsidentalItem,
@@ -31,12 +30,11 @@ import { ABSENCE_CATEGORY_OPTIONS, type NewLeaveAbsenceCategory } from "../domai
 import { syncTaskResourcesWithText } from "../domain/taskResources";
 import { saveStoredTaskAccess } from "../domain/taskRecovery";
 import { uploadPublicLeaveTaskFile, type PublicLeaveTaskUploadResult } from "../infrastructure/drive/publicLeaveTaskDriveBridge";
-import { SupabasePublicLeaveRepository, submitStaffLeaveRequest, type ExistingLeaveFreeCorrection, type PendingManagementEvidence } from "../infrastructure/repositories/supabasePublicLeaveRepository";
+import { SupabasePublicLeaveRepository, submitStaffLeaveRequest, type ExistingLeaveFreeCorrection } from "../infrastructure/repositories/supabasePublicLeaveRepository";
 import type { PublicLeaveSubmitResult } from "../infrastructure/repositories/publicLeaveRepository";
 import { buildManagementLeavePermissionMessage, MANAGEMENT_LEAVE_WHATSAPP } from "../domain/whatsappTemplates";
 import { isSupabaseConfigured } from "../infrastructure/supabase/client";
 import { SupabasePublicScheduleRepository } from "../infrastructure/repositories/supabasePublicScheduleRepository";
-import { evidenceExtension } from "../domain/managementLeaveEvidence";
 import { getCurrentUserContext } from "../infrastructure/auth/supabaseAuthRepository";
 
 import { T, useLanguage } from '../i18n/LanguageProvider';
@@ -141,9 +139,8 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   const [pendingFilesByPeriod, setPendingFilesByPeriod] = useState<Record<number, File[]>>({});
   const [uploadingPeriod, setUploadingPeriod] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState("");
-  const [evidenceFile, setEvidenceFile] = useState<File | null>(null);
-  const [evidenceModalOpen, setEvidenceModalOpen] = useState(false);
-  const [pendingEvidenceDraft, setPendingEvidenceDraft] = useState<PendingManagementEvidence | null>(null);
+  const [managementWaUrl, setManagementWaUrl] = useState("");
+  const submitInFlight = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [freeCorrection, setFreeCorrection] = useState<ExistingLeaveFreeCorrection | null>(null);
@@ -337,14 +334,13 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   };
 
   const finishSubmittedRequest = async (draft: PublicLeaveSubmitResult) => {
-    setPendingEvidenceDraft(null);
-    if (draft.status === 'SUBMITTED' && draft.taskUploadToken) saveStoredTaskAccess({
+    if (draft.status === 'SUBMITTED' && draft.taskUploadToken) try { saveStoredTaskAccess({
       requestCode: draft.requestCode,
       teacherName,
       scheduleDate,
       uploadToken: draft.taskUploadToken,
       expiresAt: draft.taskUploadExpiresAt,
-    });
+    }); } catch { /* Storage restriction must not turn a saved request into a failed submit. */ }
     // Existing teacher-owned learning task uploads remain separate from
     // the private management authorization screenshot.
     const converted = new Set(draft.convertedFreePeriods || []);
@@ -387,29 +383,15 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
         .filter((slot) => slot.periodType === "TEACHING" && slot.period > 0 && !converted.has(slot.period))
         .map((slot) => ({ period: slot.period, classCode: slot.classCode, subject: slot.subject })),
     });
-    setEvidenceFile(null);
     setReason("");
     setDetail("");
-  };
-
-  const completeEvidenceSubmission = async (draft: PendingManagementEvidence, file: File) => {
-    await repository.uploadEvidence(draft, file);
-    await repository.finalizeEvidence(draft);
-    await finishSubmittedRequest({...draft,status:'SUBMITTED'});
   };
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError("");
-    const staffDirect=isStaffForCorrection&&!pendingEvidenceDraft;
-    if (!staffDirect && !evidenceFile) {
-      setEvidenceModalOpen(true); // Anonymous and pending drafts always require evidence.
-      return;
-    }
-    if (!staffDirect && evidenceFile) {
-      try { evidenceExtension(evidenceFile); }
-      catch (err) { setError(err instanceof Error ? err.message : String(err)); return; }
-    }
+    if (submitInFlight.current || success) return;
+    const staffDirect=isStaffForCorrection;
     if (staffDirect && staffApproveNow && !staffOralNote.trim()) {
       setError("Catatan persetujuan lisan wajib diisi untuk approval langsung.");return;
     }
@@ -420,17 +402,13 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
       setError("Supabase belum dikonfigurasi. Pengajuan tidak dikirim.");
       return;
     }
-    if (!pendingEvidenceDraft && (scheduleLoading || scheduleError || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || selectedSlots.length === 0)) {
+    if (scheduleLoading || scheduleError || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || selectedSlots.length === 0) {
       setError("Jadwal efektif belum diverifikasi. Tunggu atau klik Perbarui jadwal.");
       return;
     }
+    submitInFlight.current = true;
     setSubmitting(true);
     try {
-      if (pendingEvidenceDraft) {
-        // Retry on the original draft: never create a second leave request.
-        await completeEvidenceSubmission(pendingEvidenceDraft, evidenceFile);
-        return;
-      }
       const tasks = selectedSlots
         .filter((slot) => slot.periodType === "TEACHING" && slot.period > 0)
         .map((slot) => {
@@ -453,10 +431,19 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
           catch { setUploadError("Izin berhasil disetujui, tetapi refresh jadwal gagal. Klik Muat Ulang Data untuk memuat penugasan terbaru."); }
         }
       } else {
-        if (!evidenceFile) throw new Error("Bukti izin diperlukan.");
-        const draft = await repository.createEvidenceDraft(payload, evidenceFile);
-        setPendingEvidenceDraft(draft);
-        await completeEvidenceSubmission(draft, evidenceFile);
+        const submitted = await repository.submit(payload);
+        const message = [
+          `Nama: ${teacherName}`,
+          buildManagementLeavePermissionMessage({reason,detail,scheduleDate,requestType,selectedPeriods:selectedSlots.map(slot=>slot.period)}),
+          `Kode pengajuan: ${submitted.requestCode}`,
+          'Pengajuan sudah tercatat di NEO JADWAL dan masih menunggu persetujuan.',
+        ].join('\n');
+        const target = `https://wa.me/${MANAGEMENT_LEAVE_WHATSAPP}?text=${encodeURIComponent(message)}`;
+        setManagementWaUrl(target);
+        await finishSubmittedRequest(submitted);
+        // Same-tab navigation, as in ExamLeaveWorkspace. No popup required.
+        // A failure here must never cause a second submission.
+        try { window.location.assign(target); } catch { /* Retry link is shown in the success receipt. */ }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -473,6 +460,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
         }
       }
     } finally {
+      submitInFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -481,11 +469,9 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     setSuccess(null);
     setError("");
     setUploadError("");
-    setEvidenceFile(null);
     setStaffApproveNow(false);
     setStaffOralNote("");
-    setPendingEvidenceDraft(null);
-    setEvidenceModalOpen(false);
+    setManagementWaUrl("");
     setUploadedByPeriod({});
     setPendingFilesByPeriod({});
     setTaskTextByPeriod({});
@@ -519,15 +505,6 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
 
   return (
     <div className="neo-operations neo-leave-request space-y-6">
-      {evidenceModalOpen && (
-        <div role="presentation" className="fixed inset-0 z-[100] bg-slate-950/60 flex items-center justify-center p-4">
-          <div role="alertdialog" aria-modal="true" aria-labelledby="required-evidence-title" aria-describedby="required-evidence-description" className="w-full max-w-md rounded-2xl bg-white shadow-2xl p-6 space-y-3">
-            <div className="flex gap-2 items-center text-red-700 font-black" id="required-evidence-title"><AlertTriangle className="w-5 h-5" /> <T>{"Bukti izin wajib dilampirkan"}</T></div>
-            <p id="required-evidence-description" className="text-sm text-slate-700">Harus upload bukti izin dari manajemen. Pengajuan belum dikirim dan tidak akan masuk antrean persetujuan sampai screenshot berhasil diunggah.</p>
-            <button type="button" autoFocus onClick={() => setEvidenceModalOpen(false)} className="w-full rounded-xl bg-emerald-600 text-white py-2.5 font-bold"><T>{"Mengerti, saya akan upload"}</T></button>
-          </div>
-        </div>
-      )}
       <div className="neo-op-heading flex items-start gap-3">
         <button
           type="button"
@@ -562,6 +539,10 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
           </div>
           <h3 className="text-xl font-black text-slate-900 mt-4"><T>{"Pengajuan berhasil dikirim"}</T></h3>
           <p className="text-sm text-slate-500 mt-1">Status: <strong>{leaveStatusLabel(success.status)}</strong> {success.status==='APPROVED'?'— disetujui langsung oleh akun staf terverifikasi.':'— Wakakur akan memeriksa pengajuan ini.'}</p>
+          {success.status === 'SUBMITTED' && managementWaUrl && <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">
+            <p>Pengajuan sudah tercatat. Pastikan pesan WhatsApp sudah dikirim kepada manajemen. Izin belum disetujui.</p>
+            <a href={managementWaUrl} className="inline-flex mt-2 rounded-lg bg-emerald-700 text-white px-3 py-2 font-semibold">Buka WhatsApp kembali</a>
+          </div>}
           <div className="mt-5 inline-flex flex-col items-center rounded-2xl border border-slate-200 bg-slate-50 px-6 py-4">
             <span className="text-[11px] uppercase tracking-widest font-bold text-slate-400"><T>{"Kode Pengajuan"}</T></span>
             <strong className="font-mono text-xl text-slate-900 mt-1 select-all">{success.requestCode}</strong>
@@ -659,7 +640,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               <div className="grid sm:grid-cols-2 gap-2 mt-2" role="radiogroup" aria-label="Jenis Izin">
                 {ABSENCE_CATEGORY_OPTIONS.map((option) => (
                   <button key={option.value} type="button" role="radio" aria-checked={absenceCategory === option.value}
-                    disabled={Boolean(pendingEvidenceDraft) || submitting}
+                    disabled={submitting}
                     onClick={() => setAbsenceCategory(option.value)}
                     className={`rounded-xl border px-4 py-3 text-left transition-colors disabled:opacity-50 ${absenceCategory === option.value ? 'border-emerald-400 bg-emerald-50 text-emerald-900' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'}`}>
                     <div className="font-extrabold text-sm"><T>{option.label}</T></div>
@@ -713,55 +694,14 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               />
             </div>
 
-            {isStaffForCorrection&&!pendingEvidenceDraft&&<div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 space-y-3">
+            {isStaffForCorrection&&<div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 space-y-3">
               <div className="font-black text-sm text-emerald-900 flex items-center gap-2"><ShieldCheckIcon className="w-5 h-5"/> <T>{"Mode Pengajuan Staf Terautentikasi"}</T></div>
               <p className="text-xs text-emerald-800">Akun ADMIN/WAKASEK dapat mengirim pengajuan tanpa screenshot. Akses diverifikasi ulang oleh RPC Supabase, seluruh tindakan dicatat di audit. Persetujuan lisan dapat diproses langsung bila diperlukan.</p>
               <label className="flex gap-2 items-start text-xs font-bold text-emerald-900"><input type="checkbox" checked={staffApproveNow} onChange={e=>setStaffApproveNow(e.target.checked)} className="mt-0.5"/> <T>{"Setujui langsung — sudah mendapat persetujuan lisan manajemen"}</T></label>
               {staffApproveNow&&<textarea value={staffOralNote} onChange={e=>setStaffOralNote(e.target.value)} rows={2} placeholder="Catatan otorisasi lisan: oleh siapa, kapan, dan alasan mendesak (wajib)" className="w-full rounded-lg border border-emerald-300 p-2 text-xs"/>}
               <p className="text-[11px] text-emerald-700">Default: hanya SUBMITTED. Centang persetujuan langsung jika benar-benar telah mendapat otorisasi.</p>
             </div>}
-            {!isStaffForCorrection&&<div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 space-y-3">
-              <div className="flex items-center gap-2 font-black text-amber-950 text-sm">
-                <ShieldCheckIcon /> <T>{"Bukti Izin dari Manajemen"}</T> <span className="text-red-600"><T>{"(wajib)"}</T></span>
-              </div>
-              <p className="text-xs text-amber-900"><T>{"Upload screenshot WhatsApp dari manajemen yang menyatakan izin diberikan. JPG, PNG, atau WEBP (maksimal 5 MB). Bukti disimpan privat dan hanya petugas berwenang yang dapat melihatnya."}</T></p>
-              <a
-                href={`https://wa.me/${MANAGEMENT_LEAVE_WHATSAPP}?text=${encodeURIComponent(buildManagementLeavePermissionMessage({
-                  reason, detail, scheduleDate, requestType,
-                  selectedPeriods: selectedSlots.map((slot) => slot.period),
-                }))}`}
-                target="_blank" rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100"
-              >
-                <MessageCircle className="h-4 w-4"/> <T>{"Hubungi Manajemen via WA"}</T>
-              </a>
-              <p className="text-[11px] text-amber-900"><T>{"Pesan WA memuat rincian alasan dan lama izin dari form. Lengkapi atau koreksi pesan sebelum dikirim, lalu unggah screenshot persetujuannya."}</T></p>
-              <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white border border-amber-300 text-sm font-bold text-amber-900 cursor-pointer hover:bg-amber-100">
-                <UploadCloud className="w-4 h-4" /> {t(evidenceFile ? "Ganti Bukti Izin" : "Pilih Screenshot Persetujuan")}
-                <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) {
-                      try {
-                        evidenceExtension(file);
-                        setEvidenceFile(file);
-                        setError("");
-                        setEvidenceModalOpen(false);
-                      } catch (err) {
-                        setError(err instanceof Error ? err.message : String(err));
-                      }
-                    }
-                    event.currentTarget.value = "";
-                  }} />
-              </label>
-              {evidenceFile && <p className="text-xs text-emerald-800 font-semibold break-all">✓ {evidenceFile.name} ({Math.ceil(evidenceFile.size / 1024)} KB)</p>}
-              {pendingEvidenceDraft && (
-                <div className="rounded-xl border border-amber-400 bg-white p-3 text-xs text-amber-900">
-                  <strong><T>{"Menunggu Bukti —"}</T> {pendingEvidenceDraft.requestCode}</strong>
-                  <p className="mt-1">Draft sudah tercatat, tetapi belum masuk Persetujuan Izin. Klik Kirim lagi untuk mencoba upload/verifikasi ulang (bukan membuat izin kedua). Jangan tutup tab sebelum selesai.</p>
-                </div>
-              )}
-            </div>}
+
 
             <div className="rounded-2xl border border-indigo-200 bg-indigo-50/50 p-4 space-y-3">
               <div>
@@ -920,12 +860,12 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               )}
               <button
                 type="submit"
-                disabled={submitting || (!pendingEvidenceDraft && (scheduleLoading || Boolean(scheduleError) || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !teacherName || !reason.trim() || selectedSlots.length === 0 || !isSupabaseConfigured))}
+                disabled={submitting || scheduleLoading || Boolean(scheduleError) || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !teacherName || !reason.trim() || selectedSlots.length === 0 || !isSupabaseConfigured}
                 className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black px-4 py-3 flex items-center justify-center gap-2 transition-colors"
               >
-                <Send className="w-4 h-4" /> {submitting ? "Mengirim Izin & Tugas..." : "Kirim Pengajuan Izin"}
+                <Send className="w-4 h-4" /> {submitting ? "Mengirim Izin & Tugas..." : isStaffForCorrection ? "Kirim Pengajuan Izin" : "Ajukan Izin & Buka WhatsApp"}
               </button>
-              <p className="text-[10px] text-slate-400 text-center mt-2">{isStaffForCorrection?'Staf login: screenshot tidak wajib, persetujuan langsung hanya dengan catatan otorisasi.':'Tanpa bukti manajemen, izin tidak masuk antrean approval.'} JP free hanya untuk statistik dan tidak menghasilkan badal.</p>
+              <p className="text-[10px] text-slate-400 text-center mt-2">{isStaffForCorrection?'Staf login: screenshot tidak wajib, persetujuan langsung hanya dengan catatan otorisasi.':'Pengajuan dicatat sebelum WhatsApp dibuka. Kirim pesan kepada manajemen; izin belum disetujui.'} JP free hanya untuk statistik dan tidak menghasilkan badal.</p>
             </div>
           </div>
         </form>

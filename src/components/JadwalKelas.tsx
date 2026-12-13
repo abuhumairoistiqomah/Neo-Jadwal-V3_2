@@ -18,10 +18,11 @@ import { displaySchoolWeekRange } from '../i18n/translations';
 
 import {visibleTemporaryClasses,classAvailableOn,type TemporaryClass} from "../domain/schedule/temporaryClasses";
 import { orderClassScheduleOptions } from "../domain/schedule/classScheduleOptions";
-import { getAcademicCalendarEventsForDate, isWholeDayAcademicEvent, isDatedImportEmptySlot } from "../domain/calendar";
+import { getAcademicCalendarEvent, getAcademicCalendarEventsForDate, isWholeDayAcademicEvent, isDatedImportEmptySlot } from "../domain/calendar";
 import { ScheduleBroadcastGenerator, ScheduleBroadcastShare } from "./ScheduleBroadcastPanel";
+import { calendarCellVisual } from "../domain/schedule/calendarPresentation";
 import { buildParentSchedule } from "../domain/schedule/parentScheduleExport";
-import { downloadParentSchedulePng, printParentSchedule } from "../infrastructure/browser/parentScheduleExport";
+import { downloadParentSchedulePng, printParentSchedule, createParentSchedulePdf, downloadParentFile } from "../infrastructure/browser/parentScheduleExport";
 
 interface JadwalKelasProps {
   temporaryClasses?: TemporaryClass[];
@@ -176,23 +177,8 @@ export const getFridayColumns = (type: "Ikhwan" | "Akhwat" | "Normal", isG12: bo
   }
 };
 
-const getBreakColors = (type: "Ikhwan" | "Akhwat" | "Normal") => {
-  if (type === "Akhwat") {
-    return {
-      bg: "bg-purple-100 border-purple-200 text-purple-800",
-      bgMobile: "bg-purple-50 border-purple-100 text-purple-900 shadow-2xs",
-      badge: "bg-purple-200 text-purple-800",
-      pulse: "bg-purple-500",
-    };
-  } else {
-    // Ikhwan & Normal: abu-abu muda
-    return {
-      bg: "bg-slate-100 border-slate-200 text-slate-800",
-      bgMobile: "bg-slate-50 border-slate-100 text-slate-900 shadow-2xs",
-      badge: "bg-slate-200 text-slate-800",
-      pulse: "bg-slate-400",
-    };
-  }
+const getBreakColors = (_type: "Ikhwan" | "Akhwat" | "Normal") => {
+  return {bg:"bg-slate-100 border-slate-200 text-slate-800",bgMobile:"bg-slate-50 border-slate-100 text-slate-900 shadow-2xs",badge:"bg-slate-200 text-slate-800",pulse:"bg-slate-400"};
 };
 
 export const JadwalKelas: React.FC<JadwalKelasProps> = ({
@@ -489,15 +475,6 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
     label: "Insidental",
     legend: "Jadwal Insidental",
   };
-  const academicEventVisual = {
-    desktop: "bg-rose-50/90 text-rose-950 border-l-2 border-l-rose-500 hover:bg-rose-100/80",
-    mobile: "border-rose-200 bg-rose-50/90 text-rose-950 hover:bg-rose-100/80 hover:ring-rose-400/30",
-    teacherText: "text-rose-800",
-    periodBadge: "border-rose-200 text-rose-800",
-    label: "Kalender",
-    legend: "Kalender Akademik",
-  };
-
   const getClassCellData = (hari: string, jam: number) => {
     if (scheduleViewMode === "MASTER") {
       const items = scheduleMap[hari]?.[jam] || [];
@@ -528,18 +505,24 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
     }
 
     const cell = classWeekMap[hari]?.[jam];
-    if (!cell || cell.items.length === 0) return null;
+    if (!cell || cell.items.length === 0) {
+      const date=weekDateByDay[hari];
+      const event=date?getAcademicCalendarEvent(date,selectedClass,jam,kalenderAkademik):null;
+      if(!event||isDatedImportEmptySlot(event))return null;
+      return {items:[] as ScheduleItem[],editItems:[] as ScheduleItem[],displayMapel:event.nama_kegiatan,displayMapelFull:event.nama_kegiatan,incidentalDescription:"",teacherDisplay:{text:event.tipe,prefix:""},visual:calendarCellVisual(event.tipe),date,editable:false};
+    }
     const activeItems = cell.items.filter((item) => item.isActive);
     const eventItem = cell.items.find((item) => item.isSuppressedByAcademicCalendar && item.academicEvent);
     if (activeItems.length === 0 && eventItem?.academicEvent) {
+      if(isDatedImportEmptySlot(eventItem.academicEvent))return null;
       return {
         items: cell.baseItems,
         editItems: [],
         displayMapel: eventItem.academicEvent.nama_kegiatan,
         displayMapelFull: eventItem.academicEvent.nama_kegiatan,
         incidentalDescription: "",
-        teacherDisplay: { text: eventItem.academicEvent.keterangan || eventItem.academicEvent.tipe || "KBM normal ditiadakan", prefix: "" },
-        visual: academicEventVisual,
+        teacherDisplay: { text: eventItem.academicEvent.tipe || "Kalender", prefix: "" },
+        visual: calendarCellVisual(eventItem.academicEvent.tipe),
         date: cell.date,
         editable: false,
       };
@@ -626,15 +609,21 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
         teacherName:getTeacherDisplayName,roomName:r=>getRoomDisplayName(r,masterRuangan),
         // Match the established Friday master policy; never suppress a real dated additional session.
         includeItem:(item,day)=>Boolean(selectedTemporary)||day!=="Jumat"||isGrade12Class||item.jam_ke<4||item.source!=="MASTER",
+        calendarEmptySlots:(day,date)=>(day==="Jumat"?fridayColumns:columns).flatMap(c=>{
+          if(c.type!=="jp"||c.jpNumber===undefined||(day==="Jumat"&&!isGrade12Class&&c.jpNumber>=4))return [];
+          const event=getAcademicCalendarEvent(date,selectedClass,c.jpNumber,kalenderAkademik);
+          return event&&!isDatedImportEmptySlot(event)?[{period:c.jpNumber,timeRange:c.timeRange,event}]:[];
+        }),
         calendarOnlyDay:date=>getAcademicCalendarEventsForDate(date,selectedClass,kalenderAkademik).filter(e=>isWholeDayAcademicEvent(e)&&!isDatedImportEmptySlot(e)),
         breaksForDay:day=>(day==="Jumat"?fridayColumns:columns).filter(c=>c.type!=="jp"&&!(day==="Jumat"&&isG12Class&&c.label==="Al-Kahfi")).map(c=>({label:c.label,timeRange:c.timeRange}))});
   const parentFilename=`Jadwal_Orang_Tua_${selectedClass.replace(/[^a-zA-Z0-9_-]+/g,"_")}_${days[0]?.dateStr??""}${days.length>1?`_${days[days.length-1].dateStr}`:""}.png`;
-  const handleParentExport = async (format: "png" | "pdf") => {
+  const handleParentExport = async (format: "png" | "pdf" | "print") => {
     if (!selectedClass || isDownloading) return;
     if(!days.length){alert("Tidak ada tanggal aktif untuk diexport.");return;}
     setIsDownloading(true);
     try {
-      if(format==="pdf") printParentSchedule(parentModel);
+      if(format==="pdf") downloadParentFile(await createParentSchedulePdf(parentModel,parentFilename));
+      else if(format==="print") printParentSchedule(parentModel);
       else await downloadParentSchedulePng(parentModel,parentFilename);
     } catch(error) {alert(`Gagal menyiapkan jadwal orang tua. ${getErrorMessage(error,"Silakan coba lagi.")}`);}
     finally {setIsDownloading(false);}
@@ -652,9 +641,10 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
           </select>
         </label>
         <button type="button" disabled={isDownloading||!parentDates.length} onClick={()=>void handleParentExport("png")} className="rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{isDownloading?"Menyiapkan…":"Unduh PNG (HP)"}</button>
-        <button type="button" disabled={isDownloading||!parentDates.length} onClick={()=>void handleParentExport("pdf")} className="rounded-lg border border-blue-300 px-3 py-2 text-sm font-semibold text-blue-800 disabled:opacity-50">Cetak / PDF</button>
+        <button type="button" disabled={isDownloading||!parentDates.length} onClick={()=>void handleParentExport("pdf")} className="rounded-lg border border-blue-300 px-3 py-2 text-sm font-semibold text-blue-800 disabled:opacity-50">Unduh PDF</button>
+        <button type="button" disabled={isDownloading||!parentDates.length} onClick={()=>void handleParentExport("print")} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">Cetak HTML</button>
       </div>
-      <p className="text-xs text-slate-500">Jika gambar mingguan terlalu panjang, pilih satu hari. Untuk kualitas asli di WhatsApp, kirim PNG sebagai dokumen.</p>
+      <p className="text-xs text-slate-500">BC menggunakan PDF jadwal. PNG tiga hari per baris tetap tersedia untuk admin.</p>
       {days.length>0&&<ScheduleBroadcastShare key={`${selectedClass}:${broadcastRevision}`} schedule={parentModel} filename={parentFilename} revision={broadcastRevision}/>}
       </div>}
       {!isAdmin && (days.length>0?<ScheduleBroadcastShare key={`${selectedClass}:${broadcastRevision}`} schedule={parentModel} filename={parentFilename} revision={broadcastRevision} simple={true}/>:<button type="button" disabled className="rounded-lg bg-slate-200 px-4 py-2 text-sm font-bold text-slate-500">BC tidak tersedia</button>)}
@@ -808,7 +798,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
         {!selectedClass&&<div className="flex items-center gap-2 mb-3"><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v-1)}><ChevronLeft size={18}/></button><b>{weekRangeLabel}</b><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v+1)}><ChevronRight size={18}/></button></div>}
         {selectedClass && parentExportControls}
         {selectedTemporary && scheduleViewMode==="THIS_WEEK" ? (
-          <div className="space-y-4"><div className="flex items-center gap-2"><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v-1)}><ChevronLeft size={18}/></button><b>{weekRangeLabel}</b><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v+1)}><ChevronRight size={18}/></button></div>{isAdmin&&<div className="flex justify-end"><button className="rounded bg-emerald-600 px-3 py-2 text-white" disabled={isDownloading} onClick={handleDownloadImage}>Unduh Jadwal Kelas (PNG)</button></div>}<div id="timetable-capture-area" className="space-y-3 bg-white p-4" data-export-expand-scroll="true"><h3 className="font-bold text-xl">{selectedTemporary.display_name}</h3><p className="text-sm">{selectedTemporary.active_from} – {selectedTemporary.active_until}</p>{schoolWeekDates.filter(d=>classAvailableOn(selectedTemporary,d.dateStr)).map(d=><section key={d.dateStr} className="rounded-lg border p-3"><h4 className="font-bold">{d.name} · {d.dateStr}</h4>{Object.values<ClassWeekCell>(classWeekMap[d.name] ?? {}).length===0&&<p className="text-slate-500 text-sm">Tidak ada sesi.</p>}{Object.values<ClassWeekCell>(classWeekMap[d.name] ?? {}).sort((a,b)=>a.period-b.period).map(cell=><div key={cell.period} className="border-t py-2"><b>JP {cell.period}</b>{cell.items.map(item=><div key={item.id} className="text-sm"><span>{item.mulai}–{item.selesai} · {item.mapel} · {item.effectiveTeachers.join(" / ")||"—"}{item.ruangan?` · ${getRoomDisplayName(item.ruangan,masterRuangan)}`:""}{!item.isActive?" · KBM batal":""}</span>{isAdmin&&onEditSchedule&&<button data-export-ignore="true" className="ml-2 text-blue-700 font-semibold" onClick={()=>onEditSchedule([item],{initialDate:d.dateStr,datedOnly:true})}>Edit</button>}</div>)}</div>)}</section>)}</div></div>
+          <div className="space-y-4"><div className="flex items-center gap-2"><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v-1)}><ChevronLeft size={18}/></button><b>{weekRangeLabel}</b><button className="rounded border p-2" onClick={()=>setWeekOffset(v=>v+1)}><ChevronRight size={18}/></button></div>{isAdmin&&<div className="flex justify-end"><button className="rounded bg-emerald-600 px-3 py-2 text-white" disabled={isDownloading} onClick={handleDownloadImage}>Unduh Jadwal Kelas (PNG)</button></div>}<div id="timetable-capture-area" className="space-y-3 bg-white p-4" data-export-expand-scroll="true"><h3 className="font-bold text-xl">{selectedTemporary.display_name}</h3><p className="text-sm">{selectedTemporary.active_from} – {selectedTemporary.active_until}</p>{schoolWeekDates.filter(d=>classAvailableOn(selectedTemporary,d.dateStr)).map(d=><section key={d.dateStr} className="rounded-lg border p-3"><h4 className="font-bold">{d.name} · {d.dateStr}</h4>{Object.values<ClassWeekCell>(classWeekMap[d.name] ?? {}).length===0&&<p className="text-slate-500 text-sm">Tidak ada sesi.</p>}{Object.values<ClassWeekCell>(classWeekMap[d.name] ?? {}).sort((a,b)=>a.period-b.period).map(cell=><div key={cell.period} className="border-t py-2"><b>JP {cell.period}</b>{cell.items.map(item=><div key={item.id} className={`text-sm ${item.isSuppressedByAcademicCalendar&&item.academicEvent?calendarCellVisual(item.academicEvent.tipe).desktop:""}`}><span>{item.mulai}–{item.selesai} · {item.isSuppressedByAcademicCalendar&&item.academicEvent?`${item.academicEvent.nama_kegiatan} · ${item.academicEvent.tipe}`:`${item.mapel} · ${item.effectiveTeachers.join(" / ")||"—"}${item.ruangan?` · ${getRoomDisplayName(item.ruangan,masterRuangan)}`:""}${!item.isActive?" · Sesi ditiadakan":""}`}</span>{isAdmin&&onEditSchedule&&<button data-export-ignore="true" className="ml-2 text-blue-700 font-semibold" onClick={()=>onEditSchedule([item],{initialDate:d.dateStr,datedOnly:true})}>Edit</button>}</div>)}</div>)}</section>)}</div></div>
         ) : selectedClass ? (
           <div className="space-y-6">
             {/* Match Jadwal Lengkap Guru: modes + Jakarta school-week navigation. */}
@@ -921,9 +911,9 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
                 <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-red-50 border border-red-200"></span>Bentrok</span>
                 <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-yellow-50 border border-yellow-300"></span>Guru Badal (minggu berjalan)</span>
                 {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-orange-50 border border-orange-300"></span><T>{"Jadwal Insidental"}</T></span>}
-                {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-rose-50 border border-rose-300"></span><T>{"Kalender Akademik"}</T></span>}
-                <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-200"></span><T>{"Istirahat / Ishoma Ikhwan"}</T></span>
-                <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-purple-100 border border-purple-200"></span><T>{"Istirahat / Ishoma Akhwat"}</T></span>
+                {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-purple-100 border border-purple-300"></span>Kegiatan / Ujian</span>}
+                {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-pink-100 border border-pink-300"></span>Libur / Pulang Cepat</span>}
+                <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-200"></span>Istirahat / Ishoma</span>
               </div>
 
               {/* DESKTOP 2D GRID TABLE WITH DYNAMIC CHRONOLOGICAL COLUMNS */}
@@ -950,9 +940,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
                           key={`col-head-${idx}`} 
                           className={`p-4 text-xs font-extrabold uppercase tracking-wider text-center border-r border-slate-200 last:border-0 ${
                             col.type === "break" || col.type === "ishoma"
-                              ? classType === "Akhwat"
-                                ? "bg-purple-100/40 text-purple-900 border-r-purple-200"
-                                : "bg-slate-100 text-slate-900 border-r-slate-200"
+                              ? "bg-slate-100 text-slate-900 border-r-slate-200"
                               : "text-slate-600"
                           }`}
                         >
@@ -1059,9 +1047,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
                           key={`fri-col-head-${idx}`} 
                           className={`p-3 text-xs font-extrabold uppercase tracking-wider text-center border-r border-slate-200 last:border-0 ${
                             col.type === "break" || col.type === "ishoma"
-                              ? classType === "Akhwat"
-                                ? "bg-purple-100/40 text-purple-900 border-r-purple-200"
-                                : "bg-slate-100 text-slate-900 border-r-slate-200"
+                              ? "bg-slate-100 text-slate-900 border-r-slate-200"
                               : "text-slate-600"
                           }`}
                         >

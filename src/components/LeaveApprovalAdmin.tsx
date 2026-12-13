@@ -449,7 +449,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
                             <Paperclip className="w-3.5 h-3.5" /> Lihat Bukti Izin Manajemen
                           </button>
                         ) : (
-                          <div className="text-[11px] text-amber-700 font-semibold mt-2">Pengajuan lama — tidak ada bukti digital tercatat. Periksa manual sebelum memutuskan.</div>
+                          <div className="text-[11px] text-amber-700 font-semibold mt-2">Tidak ada bukti digital tercatat. Konfirmasi ke manajemen sebelum memutuskan.</div>
                         )}
                         <p className="text-[10px] text-slate-400 mt-1">Screenshot adalah lampiran; keasliannya tetap harus diverifikasi oleh petugas.</p>
                       </div>

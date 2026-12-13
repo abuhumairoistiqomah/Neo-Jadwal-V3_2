@@ -14,14 +14,14 @@ test("management screenshot validates type and size", () => {
   assert.equal(evidenceUploadMimeMatches("request/token/proof.png", { type: "image/jpeg", size: 500 }), false);
 });
 
-test("leave UI warns without proof and uploads before success/approval", () => {
+test("EX-RC.3.8.10.5 supersedes screenshot-first public UI; legacy evidence RPCs remain", () => {
   const form = source("src/components/LeaveRequestForm.tsx");
-  assert.match(form, /if \(!staffDirect && !evidenceFile\)\s*\{\s*setEvidenceModalOpen\(true\)/);
+  assert.match(form, /await repository\.submit\(payload\)[\s\S]*window\.location\.assign\(target\)/);
   assert.match(form, /submitStaffLeaveRequest\(payload,staffApproveNow,staffOralNote\)/);
-  assert.match(form, /Harus upload bukti izin dari manajemen/);
-  assert.match(form, /await repository\.uploadEvidence\(draft, file\);\s*await repository\.finalizeEvidence\(draft\);/);
-  assert.match(form, /setPendingEvidenceDraft\(draft\)/);
-  assert.doesNotMatch(form, /await repository\.submit\(payload\)/);
+  assert.doesNotMatch(form, /evidenceModalOpen|createEvidenceDraft/);
+  const repo=source("src/infrastructure/repositories/supabasePublicLeaveRepository.ts");
+  assert.match(repo,/async uploadEvidence/);
+  assert.match(repo,/async finalizeEvidence/);
 });
 
 test("SQL server refuses anonymous legacy submit and keeps screenshot private", () => {
@@ -41,5 +41,5 @@ test("reviewer gets private signed URL, legacy requests remain reviewable", () =
   assert.match(repo, /\.eq\("status", "SUBMITTED"\)/);
   assert.match(repo, /\.createSignedUrl\(path, 120\)/);
   assert.match(approval, /Lihat Bukti Izin Manajemen/);
-  assert.match(approval, /Pengajuan lama — tidak ada bukti digital/);
+  assert.match(approval, /Tidak ada bukti digital tercatat/);
 });

@@ -122,8 +122,24 @@ export class SupabasePublicLeaveRepository implements PublicLeaveRepository {
     }
   }
 
-  async submit(_payload: PublicLeaveSubmissionPayload): Promise<PublicLeaveSubmitResult> {
-    throw new Error("Pengajuan izin membutuhkan bukti dari manajemen. Gunakan alur upload bukti.");
+  /** New public flow: record a pending request, never approve it. */
+  async submit(payload: PublicLeaveSubmissionPayload): Promise<PublicLeaveSubmitResult> {
+    const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_public_leave_wa_v1',payload);
+    if(error) {
+      if(error.message.includes('DUPLICATE_ACTIVE_LEAVE_REQUEST')) throw new Error('Guru sudah memiliki pengajuan izin aktif untuk tanggal ini.');
+      throw new Error(`Gagal mengirim pengajuan izin: ${error.message}`);
+    }
+    const row=(data||{}) as PublicLeaveRpcRow;
+    if(!row.request_id||!row.request_code||row.status!=='SUBMITTED') throw new Error('RPC tidak mengembalikan pengajuan SUBMITTED yang valid.');
+    return {
+      requestId:row.request_id,requestCode:row.request_code,status:row.status,
+      slotCount:Number(row.period_count??row.slot_count??payload.p_periods.length),
+      teachingSlotCount:Number(row.teaching_slot_count??payload.p_slots.length),
+      freePeriodCount:Number(row.free_period_count??payload.p_periods.filter(x=>x.period_type==='FREE').length),
+      taskUploadToken:String(row.task_upload_token||''),taskUploadExpiresAt:String(row.task_upload_expires_at||''),
+      taskCount:Number(row.task_count??payload.p_tasks.length),
+      convertedFreePeriods:Array.isArray(row.converted_free_periods)?row.converted_free_periods.map(Number):[],
+    };
   }
 }
 
