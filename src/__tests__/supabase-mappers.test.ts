@@ -177,30 +177,11 @@ describe("V3.5 Supabase mapper — incidentals", () => {
     assert.equal(result[0]?.guru2, "UST. BILAL");
   });
 
-  it("fails loudly on CLEAR until the canonical domain supports explicit teacher removal", () => {
-    assert.throws(
-      () =>
-        mapIncidentalRows({
-          classes,
-          teachers,
-          scheduleIncidentals: [
-            {
-              id: "inc-clear",
-              schedule_date: "2026-10-05",
-              class_id: "class-1",
-              period: 2,
-            },
-          ],
-          incidentalTeacherOverrides: [
-            {
-              incidental_id: "inc-clear",
-              position: 1,
-              action: "CLEAR",
-            },
-          ],
-        }),
-      /not yet representable/,
-    );
+  it("maps explicit CLEAR as a full replacement with no inherited teacher", () => {
+    const rows=mapIncidentalRows({classes,teachers,scheduleIncidentals:[{id:"inc-clear",schedule_date:"2026-10-05",class_id:"class-1",period:2}],incidentalTeacherOverrides:[{incidental_id:"inc-clear",position:1,action:"CLEAR"}]});
+    assert.equal(rows[0].replaceTeachers,true);
+    assert.equal(rows[0].guru1,"");
+    assert.equal(rows[0].guru2,"");
   });
 });
 

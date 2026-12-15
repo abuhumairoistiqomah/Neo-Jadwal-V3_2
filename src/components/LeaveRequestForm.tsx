@@ -26,6 +26,7 @@ import {
   resolvePartialLeaveSelection,
   type LeaveRequestType,
 } from "../domain/leaveRequest";
+import { reconcileLeaveAssignments, type ServerLeaveAssignment } from "../domain/leaveAssignmentParity";
 import { ABSENCE_CATEGORY_OPTIONS, type NewLeaveAbsenceCategory } from "../domain/leaveClassificationV320";
 import { syncTaskResourcesWithText } from "../domain/taskResources";
 import { saveStoredTaskAccess } from "../domain/taskRecovery";
@@ -127,6 +128,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     date: string; refresh: number; teachers: Teacher[]; schedules: ScheduleItem[]; jadwalInsidental: JadwalInsidentalItem[];
     logs: LogIzinItem[]; kalenderAkademik: KalenderAkademikItem[];
   } | null>(null);
+  const [assignmentCheck, setAssignmentCheck] = useState<{teacher: string; date: string; refresh: number; rows: ServerLeaveAssignment[]; error: string} | null>(null);
   const [scheduleLoading, setScheduleLoading] = useState(true);
   const [scheduleError, setScheduleError] = useState("");
   const [scheduleRefresh, setScheduleRefresh] = useState(0);
@@ -202,7 +204,22 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     return () => { cancelled = true; };
   }, [scheduleDate, scheduleRefresh]);
 
-  const availableSlots = useMemo(
+  // A separate read uses the exact server membership validator, not a cached browser classification.
+  useEffect(() => {
+    let cancelled = false;
+    setAssignmentCheck(null);
+    if (!teacherName) return;
+    void repository.loadLeaveAssignments(teacherName, scheduleDate).then(rows => {
+      if (!cancelled) setAssignmentCheck({teacher:teacherName,date:scheduleDate,refresh:scheduleRefresh,rows,error:''});
+    }).catch((reason:unknown) => {
+      if (!cancelled) setAssignmentCheck({teacher:teacherName,date:scheduleDate,refresh:scheduleRefresh,rows:[],error:reason instanceof Error ? reason.message : String(reason)});
+    });
+    return () => { cancelled = true; };
+  }, [repository, teacherName, scheduleDate, scheduleRefresh]);
+  const checkedAssignments = assignmentCheck?.teacher === teacherName && assignmentCheck.date === scheduleDate && assignmentCheck.refresh === scheduleRefresh ? assignmentCheck : null;
+  const assignmentLoading = Boolean(teacherName && !checkedAssignments);
+  const assignmentError = checkedAssignments?.error || '';
+  const localSlots = useMemo(
     () => freshSchedule?.date === scheduleDate && freshSchedule.refresh === scheduleRefresh && freshSchedule.teachers.some(teacher => teacher.nama === teacherName) ? buildTeacherLeaveSlots({
       teacherName,
       teacher: isStaffForCorrection
@@ -216,6 +233,11 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     }) : [],
     [teacherName, scheduleDate, scheduleRefresh, freshSchedule, sortedTeachers, isStaffForCorrection],
   );
+
+  const parity = useMemo(() => checkedAssignments && !assignmentError
+    ? reconcileLeaveAssignments(localSlots,checkedAssignments.rows)
+    : {slots:[],correctedPeriods:[]}, [localSlots,checkedAssignments,assignmentError]);
+  const availableSlots = parity.slots;
 
   // Explicit clicks and automatically bridged FREE JPs are separate. Releasing
   // an endpoint removes its formerly automatic FREE selection as well.
@@ -241,7 +263,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   }, [teacherName, scheduleDate]);
 
   useEffect(() => {
-    if (!freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh) return;
+    if (!freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !checkedAssignments || assignmentError) return;
     const next = new Map<string, { period: number; sig: string }>(availableSlots.map((slot): [string, { period: number; sig: string }] => [slot.key, {
       period: slot.period,
       sig: JSON.stringify([slot.classCode, slot.subject, slot.periodType, slot.source,
@@ -269,7 +291,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
       }
     }
     lastSlotSignatures.current = next;
-  }, [availableSlots, freshSchedule, scheduleDate, scheduleRefresh]);
+  }, [availableSlots, freshSchedule, scheduleDate, scheduleRefresh, checkedAssignments, assignmentError]);
 
   const toggleSlot = (key: string) => {
     if (requestType === "FULL_DAY") return;
@@ -402,7 +424,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
       setError("Supabase belum dikonfigurasi. Pengajuan tidak dikirim.");
       return;
     }
-    if (scheduleLoading || scheduleError || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || selectedSlots.length === 0) {
+    if (scheduleLoading || scheduleError || !freshSchedule || assignmentLoading || assignmentError || !checkedAssignments || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || selectedSlots.length === 0) {
       setError("Jadwal efektif belum diverifikasi. Tunggu atau klik Perbarui jadwal.");
       return;
     }
@@ -447,7 +469,16 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      setError(message);
+      const mismatch = message.match(/FREE_PERIOD_HAS_TEACHING:\s*JP\s*(\d+)/i);
+      if (mismatch) {
+        // Schedule may have changed between preflight and the write. Never retry or convert silently.
+        try {
+          const rows = await repository.loadLeaveAssignments(teacherName,scheduleDate);
+          const assignments = rows.filter(a=>a.period===Number(mismatch[1]));
+          const detail = assignments.map(a=>`${a.class_code} (${a.subject || 'Mapel'}, ${sourceLabel(a.source)})`).join('; ');
+          setError(`JP ${mismatch[1]} berubah di server${detail ? ': '+detail : ''}. Klik Perbarui jadwal, lalu periksa JP dan tugas sebelum mengirim ulang. Pengajuan belum tersimpan.`);
+        } catch { setError(`${message}. Klik Perbarui jadwal untuk memeriksa penugasan terbaru.`); }
+      } else setError(message);
       if (message.includes("sudah memiliki pengajuan izin aktif")) {
         try {
           const auth = await getCurrentUserContext();
@@ -768,15 +799,17 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
             </div>
 
             <div className="px-4 pt-3 flex items-center justify-between gap-2">
-              <p className="text-[11px] text-slate-600">{scheduleLoading ? "Memuat jadwal efektif terbaru…" : scheduleError ? "Jadwal belum terverifikasi" : "Jadwal efektif Supabase • insidental termasuk"}</p>
-              <button type="button" disabled={scheduleLoading || submitting} onClick={() => setScheduleRefresh(n => n + 1)}
+              <p className="text-[11px] text-slate-600">{(scheduleLoading || assignmentLoading) ? "Memuat dan memverifikasi jadwal efektif…" : (scheduleError || assignmentError) ? "Jadwal belum terverifikasi" : "Jadwal efektif Supabase • insidental termasuk"}</p>
+              <button type="button" disabled={scheduleLoading || assignmentLoading || submitting} onClick={() => setScheduleRefresh(n => n + 1)}
                 className="text-xs font-bold text-emerald-700 disabled:text-slate-400 underline">Perbarui jadwal</button>
             </div>
             {scheduleChanged && <p role="status" className="mx-4 mt-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-800">Jadwal berubah pada {changedPeriods.map((period) => `JP${period}`).join(", ") || "beberapa JP"}. Pilihan dan tugas di JP tersebut dikosongkan agar tidak salah kelas; isian JP lainnya tetap tersimpan.</p>}
+            {parity.correctedPeriods.length > 0 && <p role="status" className="mx-4 mt-2 rounded-lg bg-amber-50 border border-amber-200 p-2 text-xs text-amber-800">Status {parity.correctedPeriods.map(p=>`JP ${p}`).join(', ')} diselaraskan dengan penugasan server. Periksa kelas dan tugas sebelum mengirim.</p>}
+            {assignmentError && <p role="alert" className="mx-4 mt-2 rounded-lg bg-red-50 border border-red-200 p-2 text-xs text-red-700">{assignmentError}. Pastikan migration 3.8.10.7 sudah terpasang, lalu klik Perbarui jadwal.</p>}
             {scheduleError && <p role="alert" className="mx-4 mt-2 rounded-lg bg-red-50 border border-red-200 p-2 text-xs text-red-700">{scheduleError}. Pengajuan dinonaktifkan sampai jadwal berhasil dimuat.</p>}
             <div className="p-4 space-y-2 max-h-[460px] overflow-y-auto">
-              {scheduleLoading ? (<div role="status" className="text-sm text-slate-500 p-4">Mengambil jadwal terbaru dari Supabase…</div>) :
-              scheduleError ? (<div className="text-sm text-red-700 p-4">Gagal memuat jadwal. Tekan Perbarui jadwal.</div>) :
+              {(scheduleLoading || assignmentLoading) ? (<div role="status" className="text-sm text-slate-500 p-4">Mengambil jadwal terbaru dari Supabase…</div>) :
+              (scheduleError || assignmentError) ? (<div className="text-sm text-red-700 p-4">Gagal memuat jadwal. Tekan Perbarui jadwal.</div>) :
               !teacherName ? (
                 <div className="p-5 text-center text-sm text-slate-400"><T>{"Pilih guru terlebih dahulu."}</T></div>
               ) : availableSlots.length === 0 ? (
@@ -860,7 +893,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               )}
               <button
                 type="submit"
-                disabled={submitting || scheduleLoading || Boolean(scheduleError) || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !teacherName || !reason.trim() || selectedSlots.length === 0 || !isSupabaseConfigured}
+                disabled={submitting || scheduleLoading || assignmentLoading || Boolean(scheduleError || assignmentError) || !checkedAssignments || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !teacherName || !reason.trim() || selectedSlots.length === 0 || !isSupabaseConfigured}
                 className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black px-4 py-3 flex items-center justify-center gap-2 transition-colors"
               >
                 <Send className="w-4 h-4" /> {submitting ? "Mengirim Izin & Tugas..." : isStaffForCorrection ? "Kirim Pengajuan Izin" : "Ajukan Izin & Buka WhatsApp"}

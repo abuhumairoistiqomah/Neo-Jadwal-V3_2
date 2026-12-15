@@ -1,10 +1,11 @@
-import React,{useEffect,useState,useMemo} from 'react';
+import React,{useEffect,useState,useMemo,useRef} from 'react';
 import {activeBroadcasts,broadcastClassGroup,broadcastLabel,renderBroadcast,type BroadcastClass,type BroadcastDraft,type ScheduleBroadcast} from '../domain/schedule/scheduleBroadcast';
 import {getSchoolTodayISO} from '../domain/date';
 import type {ParentSchedule} from '../domain/schedule/parentScheduleExport';
 import {readClassBroadcasts,readBroadcastManagement,saveBroadcast} from '../infrastructure/broadcast/scheduleBroadcastRepository';
 import {createParentBroadcastFile,downloadParentFile} from '../infrastructure/browser/parentScheduleExport';
 import {getErrorMessage} from '../domain/errorMessage';
+import {beginBroadcastCopy,legacyBroadcastCopy} from '../infrastructure/browser/broadcastClipboard';
 const btn='rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-800 disabled:opacity-50';
 const primary='rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50';
 const field='w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-800';
@@ -23,6 +24,8 @@ export function ScheduleBroadcastShare({schedule,filename,revision,simple=false}
  const [prepared,setPrepared]=useState<{key:string;file:File}|null>(null),[imageError,setImageError]=useState('');
  const [retryImage,setRetryImage]=useState(0),[notice,setNotice]=useState(''),[sharing,setSharing]=useState(false);
  const [failedNativeKey,setFailedNativeKey]=useState('');
+ const [clipboardResult,setClipboardResult]=useState<{scope:string;phase:'pending'|'copied'|'failed'}|null>(null);
+ const copyAttempt=useRef(0);
  useEffect(()=>{
   let cancelled=false,request=0;
   const load=async()=>{const n=++request;try{const result=await readClassBroadcasts(schedule.className);if(!cancelled&&n===request){setRows(result);setLookupError('');setReady(true);}}
@@ -53,14 +56,34 @@ export function ScheduleBroadcastShare({schedule,filename,revision,simple=false}
  let supported=false;
  try{supported=Boolean(shareData&&typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare(shareData));}catch{/* fallback */}
  const validNow=()=>Boolean(chosen&&activeBroadcasts([chosen]).length);
+ const copyScope=JSON.stringify([key,chosen?.id,caption,revision]);
+ const copyPhase=chosen&&clipboardResult?.scope===copyScope?clipboardResult.phase:null;
+ const copyBackup=(manual=false)=>{
+  if(!validNow()||!caption)return;
+  const attempt=++copyAttempt.current;
+  setClipboardResult({scope:copyScope,phase:'pending'});
+  // Manual retry can use the legacy copy path while the user gesture is fresh.
+  const result=manual&&copyPhase==='failed'&&legacyBroadcastCopy(caption)
+   ?Promise.resolve(true)
+   :beginBroadcastCopy(()=>navigator.clipboard.writeText(caption),()=>legacyBroadcastCopy(caption));
+  void result.then(ok=>{if(attempt===copyAttempt.current)setClipboardResult({scope:copyScope,phase:ok?'copied':'failed'});});
+ };
+ const clipboardFeedback=chosen&&copyPhase?<div className="space-y-1 text-xs text-slate-600" aria-live="polite">
+  {copyPhase==='pending'?<p>Menyiapkan cadangan BC…</p>:copyPhase==='copied'?<p className="text-emerald-700">BC disalin. Jika caption WhatsApp kosong, tekan Tempel / Paste sebelum mengirim.</p>:<>
+   <p>BC belum berhasil disalin. Salin ulang atau pilih teks berikut secara manual.</p>
+   <button type="button" className={btn} onClick={()=>copyBackup(true)}>Salin ulang BC</button>
+   <textarea aria-label="Teks BC untuk disalin manual" className={field} rows={4} readOnly value={caption} onFocus={e=>e.currentTarget.select()}/>
+  </>}
+ </div>:null;
  const share=()=>{
   if(!validNow()||!shareData||!supported||sharing){setNotice('BC atau dokumen belum tersedia. Muat ulang BC jika diperlukan.');return;}
   // Call synchronously from the click. Never await PDF generation or network before navigator.share.
   setSharing(true);setNotice('');
+  copyBackup(); // Start clipboard and native share in the same click; do not await either first.
   try{void navigator.share(shareData).then(()=>setNotice(simple?'Periksa lampiran dan BC di WhatsApp sebelum mengirim.':'Menu berbagi selesai. Pastikan lampiran dan BC tampil di WhatsApp sebelum menekan Kirim.')).catch(e=>{if(e?.name!=='AbortError'){setFailedNativeKey(key);setNotice(simple?'Berbagi langsung gagal. Tekan tombol sekali lagi untuk membuka WhatsApp dan mengunduh jadwal.':'Perangkat gagal berbagi dokumen + BC. Gunakan Unduh jadwal dan Salin BC di bawah.');}}).finally(()=>setSharing(false));}
   catch{setSharing(false);setFailedNativeKey(key);setNotice(simple?'Tekan tombol sekali lagi untuk membuka WhatsApp dan mengunduh jadwal.':'Menu berbagi tidak tersedia. Gunakan cara manual.');}
  };
- const copy=async()=>{if(!validNow())return;try{await navigator.clipboard.writeText(caption);setNotice('BC disalin. Tempel sebagai caption dokumen di WhatsApp.');}catch{setNotice('Clipboard tidak tersedia. Pilih dan salin teks BC dari preview.');}};
+ const copy=()=>copyBackup(true);
  // One teacher-facing action. A native share target cannot be preselected by a website.
  // If files cannot be shared, open WhatsApp with the text and download the same prepared file.
  const shareSimple=()=>{
@@ -68,6 +91,7 @@ export function ScheduleBroadcastShare({schedule,filename,revision,simple=false}
   if(!validNow()){setRows(old=>activeBroadcasts(old));setNotice('BC tidak tersedia.');return;}
   if(!file){if(imageError){setRetryImage(v=>v+1);setNotice('');}return;}
   if(supported&&failedNativeKey!==key){share();return;}
+  copyBackup();
   try{
    downloadParentFile(file);
    const link=document.createElement('a');link.href=`https://wa.me/?text=${encodeURIComponent(caption)}`;
@@ -82,6 +106,8 @@ export function ScheduleBroadcastShare({schedule,filename,revision,simple=false}
    {lookupError&&<p className="text-xs text-slate-600" role="status">BC belum dapat diperiksa. Sistem mencoba lagi otomatis.</p>}
    {imageError&&<p className="text-xs text-red-700" role="alert">{imageError}</p>}
    {file?.name.endsWith('_raster.pdf')&&<p className="text-xs text-slate-600">PDF menggunakan gambar berkualitas tinggi karena ada karakter khusus.</p>}
+   {chosen&&file&&!copyPhase&&<p className="text-xs text-slate-600">Jika caption WhatsApp kosong, coba Tempel / Paste BC sebelum mengirim.</p>}
+   {clipboardFeedback}
    {notice&&<p className="text-xs text-slate-600" role="status">{notice}</p>}
   </section>;
  }
@@ -97,7 +123,8 @@ export function ScheduleBroadcastShare({schedule,filename,revision,simple=false}
    {imageError&&<p className="text-xs text-red-700" role="alert">{imageError} <button type="button" className="underline" onClick={()=>setRetryImage(x=>x+1)}>Coba lagi</button></p>}
    {file&&!supported&&<p className="text-xs text-slate-600">Perangkat ini tidak mendukung berbagi dokumen + teks langsung. Gunakan fallback.</p>}
    <div className="flex flex-wrap gap-2"><button type="button" disabled={!file} className={btn} onClick={()=>{if(file&&validNow())downloadParentFile(file);}}>Unduh jadwal</button><button type="button" className={btn} onClick={()=>void copy()}>Salin BC</button></div>
-   <p className="text-xs text-slate-500">Pilih WhatsApp dan grup tujuan di menu berbagi. Jika caption hilang, gunakan Salin BC. Pengiriman tetap dikonfirmasi oleh guru.</p>
+   {clipboardFeedback}
+   <p className="text-xs text-slate-500">Pilih WhatsApp dan grup tujuan di menu berbagi. Jika caption kosong, tempel BC yang disalin atau gunakan Salin BC. Pengiriman tetap dikonfirmasi oleh guru.</p>
   </>}
   {notice&&<p className="text-xs" role="status">{notice}</p>}
  </section>;

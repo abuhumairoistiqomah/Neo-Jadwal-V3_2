@@ -316,14 +316,9 @@ export function mapIncidentalRows(args: {
       const index = Number(overrideRow.position) - 1;
       if (index < 0 || index >= 6) return;
 
-      // V3.3 legacy-compatible domain represents blank teacher values as
-      // INHERIT. Therefore an explicit database CLEAR cannot be mapped safely
-      // yet. Fail loudly instead of silently re-inheriting the master teacher.
-      if (String(overrideRow.action).toUpperCase() === "CLEAR") {
-        throw new Error(
-          `Incidental ${row.id} position ${overrideRow.position} uses CLEAR, which is not yet representable by the V3.3 legacy adapter.`,
-        );
-      }
+      // The canonical full-team replacement flag now represents explicit CLEAR.
+      // Keep the row in overridesByIncidental so a CLEAR-only team never inherits master.
+      if (String(overrideRow.action).toUpperCase() === "CLEAR") return;
 
       teacherSlots[index] = resolveTeacherName(
         overrideRow.teacher_id,

@@ -1,3 +1,4 @@
+import { parseLeaveAssignmentDay, type ServerLeaveAssignment } from "../../domain/leaveAssignmentParity";
 import { requireSupabaseClient } from "../supabase/client";
 import { MANAGEMENT_EVIDENCE_BUCKET, evidenceExtension, evidenceUploadMimeMatches } from "../../domain/managementLeaveEvidence";
 import type { PublicLeaveSubmissionPayload } from "../../domain/leaveRequest";
@@ -36,6 +37,12 @@ export interface PendingManagementEvidence extends PublicLeaveSubmitResult {
 }
 
 export class SupabasePublicLeaveRepository implements PublicLeaveRepository {
+  /** One teacher/date, public timetable metadata only. Same validator as submission. */
+  async loadLeaveAssignments(teacherName: string, date: string): Promise<ServerLeaveAssignment[]> {
+    const {data,error} = await requireSupabaseClient().rpc('ejadwal_leave_day_assignments_v1', {p_teacher_name:teacherName,p_schedule_date:date});
+    if (error) throw new Error(`Verifikasi JP server gagal: ${error.message}`);
+    return parseLeaveAssignmentDay(data,date);
+  }
   /** Admin/Wakasek only. The DB lists only genuinely FREE unrecorded periods. */
   async findExistingFreeCorrection(teacherName: string, date: string): Promise<ExistingLeaveFreeCorrection | null> {
     const client = requireSupabaseClient();
