@@ -48,7 +48,8 @@ test('V3.20: official duty and approved requests are distinct inputs with JP ded
   assert.match(sql,/p_teacher_id uuid DEFAULT NULL/i);
   const repo=read('../infrastructure/repositories/supabasePublicLeaveRepository.ts');
   assert.match(repo,/ejadwal_submit_public_leave_request_v320/);
-  assert.match(repo,/ejadwal_submit_staff_leave_v320/);
+  assert.match(repo,/ejadwal_submit_health_leave_v1/);
+  assert.match(read('../../supabase/migrations/202612160001_v4_1_exrc3811_health.sql'),/ejadwal_submit_staff_leave_v320/);
   assert.match(read('../infrastructure/repositories/teacherIndividualStatisticsRepository.ts'),/ejadwal_teacher_leave_profile_v320/);
 });
 

@@ -1,0 +1,82 @@
+base-full
+not ok 3 - src/__tests__/domain-baseline.test.ts
+not ok 61 - admin shell has scrollable navigation and Supabase runtime paths
+not ok 29 - src/__tests__/v3-13-admin-master-data.test.ts
+not ok 209 - Dashboard uses slot contact and blocks past-date contact even in stale browser
+not ok 210 - RC3.4.8 guest schedules are loaded from a Supabase RPC, not GAS
+not ok 248 - RC3.4: UI, Supabase RPC and SQL migration are wired to dated-time fields
+not ok 296 - V3.16.3: every existing admin route is preserved and grouped logically
+not ok 297 - V3.16.3: desktop, collapsed desktop, and mobile share section metadata
+not ok 407 - RC4.2: general no-substitute picker and authoritative atomic mixed-write RPC
+not ok 84 - src/__tests__/v3-20-hf11-1-performance.test.ts
+not ok 85 - src/__tests__/v3-20-hf11-2-scoped-reads.test.ts
+not ok 86 - src/__tests__/v3-20-hf11-3-version-cache.test.ts
+not ok 87 - src/__tests__/v3-20-hf11-4-analytics-optimization.test.ts
+not ok 1114 - calendar display decisions and existing effective time / daily hide callbacks remain wired
+# tests 1226
+# suites 41
+# pass 1212
+# fail 14
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 48519.458086
+
+work-full
+not ok 3 - src/__tests__/domain-baseline.test.ts
+not ok 61 - admin shell has scrollable navigation and Supabase runtime paths
+not ok 29 - src/__tests__/v3-13-admin-master-data.test.ts
+not ok 209 - Dashboard uses slot contact and blocks past-date contact even in stale browser
+not ok 210 - RC3.4.8 guest schedules are loaded from a Supabase RPC, not GAS
+not ok 216 - EX-RC.3.8.10.5 supersedes screenshot-first public UI; legacy evidence RPCs remain
+not ok 248 - RC3.4: UI, Supabase RPC and SQL migration are wired to dated-time fields
+not ok 296 - V3.16.3: every existing admin route is preserved and grouped logically
+not ok 297 - V3.16.3: desktop, collapsed desktop, and mobile share section metadata
+not ok 313 - public WA submission supersedes proof-first; direct staff submission remains explicitly opt-in to approval
+not ok 407 - RC4.2: general no-substitute picker and authoritative atomic mixed-write RPC
+not ok 84 - src/__tests__/v3-20-hf11-1-performance.test.ts
+not ok 85 - src/__tests__/v3-20-hf11-2-scoped-reads.test.ts
+not ok 86 - src/__tests__/v3-20-hf11-3-version-cache.test.ts
+not ok 87 - src/__tests__/v3-20-hf11-4-analytics-optimization.test.ts
+not ok 430 - V3.20: official duty and approved requests are distinct inputs with JP dedup
+not ok 1131 - calendar display decisions and existing effective time / daily hide callbacks remain wired
+# tests 1243
+# suites 41
+# pass 1226
+# fail 17
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 51664.956314
+
+work-tests-second
+# tests 47
+# suites 5
+# pass 47
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 2093.939517
+
+new-tests
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 611.061563
+
+legacy-adjusted
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 849.889585
+
+Changed TS syntax: 19 files; 0 diagnostics. Full dependency build and database not executed.

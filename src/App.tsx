@@ -1,3 +1,4 @@
+import {DailyLeaveNotice} from "./components/DailyLeaveNotice";
 import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { canSeeWorkspaceItem, committeeLanding } from "./domain/examCommitteeAccess";
 import { activeExam, initialExamMode, isExamPage, EXAM_CONTEXT_CHANGED, type PublicExamEvent } from "./domain/examSchedule";
@@ -47,6 +48,7 @@ const JadwalRuangan = lazy(() => import("./components/JadwalRuangan").then(m => 
 const InputGuruPengganti = lazy(() => import("./components/InputGuruPengganti").then(m => ({ default: m.InputGuruPengganti })));
 const LogGuruPengganti = lazy(() => import("./components/LogGuruPengganti").then(m => ({ default: m.LogGuruPengganti })));
 const LeaveRequestForm = lazy(() => import("./components/LeaveRequestForm").then(m => ({ default: m.LeaveRequestForm })));
+const MedicalRecords = lazy(() => import("./components/MedicalRecords").then(m=>({default:m.MedicalRecords})));
 const LeaveApprovalAdmin = lazy(() => import("./components/LeaveApprovalAdmin").then(m => ({ default: m.LeaveApprovalAdmin })));
 const ApprovedLeaveMaintenanceAdmin = lazy(() => import("./components/ApprovedLeaveMaintenanceAdmin").then(m => ({ default: m.ApprovedLeaveMaintenanceAdmin })));
 const LateTaskCompletion = lazy(() => import("./components/LateTaskCompletion").then(m => ({ default: m.LateTaskCompletion })));
@@ -133,7 +135,7 @@ export default function App() {
   const lastContextRead = useRef(0);
   const pageRef = useRef(activePage); pageRef.current = activePage;
   const examAdminPage = activePage === "exam-supervisor-broadcast" || activePage === "exam-controlling" || activePage === "exam-committee" || activePage === "exam-analytics" || activePage === "exam-log" || activePage === "exam-badal" || activePage === "exam-availability" || activePage === "exam-periods" || activePage === "exam-import" || activePage === "exam-leave-approval";
-  const needsRegular = !examMode && !examAdminPage && activePage !== "exam-leave";
+  const needsRegular = activePage !== "medical-records" && !examMode && !examAdminPage && activePage !== "exam-leave";
   const switchContext = (next: boolean) => {
     if (examMode === next && !examAdminPage) return;
     if (weeklyDraftDirty.current && !window.confirm("Buang draf Multi Edit?")) return;
@@ -605,6 +607,7 @@ export default function App() {
     { id: "education-calendar-admin", label: "Input Kalender Pendidikan", icon: CalendarPlus2, adminOnly: true },
     { id: "schedule-control-center", label: "Versi & Konflik Jadwal", icon: GitBranch, adminOnly: true },
 
+    { id: "medical-records", label: "Rekam Medis", icon: ClipboardCheck, adminOnly: true, section: "Analitik & Rekap" },
     { id: "management-analytics", label: "Management Analytics", icon: BarChart3, adminOnly: true, section: "Analitik & Rekap" },
     { id: "teacher-statistics", label: "Statistik Individu Guru", icon: BarChart2, adminOnly: true },
     { id: "tabel-jam-kosong", label: "Tabel Jam Kosong", icon: Table, adminOnly: true },
@@ -637,7 +640,7 @@ export default function App() {
     {id: "exam-class", label: "Jadwal Kelas (Ujian)", icon: Layers, adminOnly: false, section: undefined},
     {id: "exam-room", label: "Jadwal Ruangan (Ujian)", icon: Building2, adminOnly: false, section: undefined},
     {id: "exam-leave", label: "Ajukan Izin (Ujian)", icon: ClipboardCheck, adminOnly: false, section: "Perizinan"},
-    ...navItems.filter(item=>item.id === "exam-periods" || item.id === "exam-import" || item.id === "exam-leave-approval" || item.id === "exam-badal" || item.id === "exam-availability" || item.id === "exam-log" || item.id === "exam-analytics" || item.id === "exam-committee" || item.id === "exam-controlling"),
+    ...navItems.filter(item=>item.id === "medical-records" || item.id === "exam-periods" || item.id === "exam-import" || item.id === "exam-leave-approval" || item.id === "exam-badal" || item.id === "exam-availability" || item.id === "exam-log" || item.id === "exam-analytics" || item.id === "exam-committee" || item.id === "exam-controlling"),
   ];
   const visibleNavItems = (examMode ? examNavItems : navItems).filter(item=>canSeeWorkspaceItem(item, authReady && isAdmin, authReady && isExamCommittee)).map(item=>isExamCommittee&&item.id==="exam-log"?{...item,section:"Ujian"}:item);
   const activeNavItem = visibleNavItems.find(item => item.id === activePage && canSeeWorkspaceItem(item, isAdmin, isExamCommittee));
@@ -1013,6 +1016,8 @@ export default function App() {
                 </div>
               </section>
             )}
+            {contextReady&&authReady&&(activePage==='dashboard'||activePage==='exam-dashboard')&&<DailyLeaveNotice key={`daily-${schoolToday}-${isAdmin}`}/>}
+            {contextReady&&authReady&&activePage==='medical-records'&&(isAdmin?<Suspense fallback={<p>Memuat…</p>}><MedicalRecords/></Suspense>:<AdminOnlyFallback onBack={()=>setActivePage(examMode?'exam-dashboard':'dashboard')}/>)}
             {!contextReady||!authReady ? <p role="status"><T>Memuat halaman…</T></p> : null}
             {contextError&&<div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 break-words"><T>Informasi periode ujian belum dapat dimuat.</T> {contextError}</div>}
             {contextReady&&authReady&&!contextError&&activePage === "exam-supervisor-broadcast" && ((isAdmin || isExamCommittee) ? <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamSupervisorBroadcastWorkspace events={examEvents} today={schoolToday} refresh={examRefresh}/></Suspense> : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}

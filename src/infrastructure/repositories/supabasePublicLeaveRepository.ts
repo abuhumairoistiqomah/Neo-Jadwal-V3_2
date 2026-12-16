@@ -1,3 +1,4 @@
+import {healthPayload,type HealthSubmission} from "./healthRepository";
 import { parseLeaveAssignmentDay, type ServerLeaveAssignment } from "../../domain/leaveAssignmentParity";
 import { requireSupabaseClient } from "../supabase/client";
 import { MANAGEMENT_EVIDENCE_BUCKET, evidenceExtension, evidenceUploadMimeMatches } from "../../domain/managementLeaveEvidence";
@@ -130,8 +131,8 @@ export class SupabasePublicLeaveRepository implements PublicLeaveRepository {
   }
 
   /** New public flow: record a pending request, never approve it. */
-  async submit(payload: PublicLeaveSubmissionPayload): Promise<PublicLeaveSubmitResult> {
-    const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_public_leave_wa_v1',payload);
+  async submit(payload: PublicLeaveSubmissionPayload, health?: HealthSubmission): Promise<PublicLeaveSubmitResult> {
+    const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_health_leave_v1',{...payload,...(health?healthPayload(health):{}),p_staff:false,p_approve_now:false,p_authorization_note:null});
     if(error) {
       if(error.message.includes('DUPLICATE_ACTIVE_LEAVE_REQUEST')) throw new Error('Guru sudah memiliki pengajuan izin aktif untuk tanggal ini.');
       throw new Error(`Gagal mengirim pengajuan izin: ${error.message}`);
@@ -153,10 +154,10 @@ export class SupabasePublicLeaveRepository implements PublicLeaveRepository {
 /** Authenticated ADMIN/WAKASEK shortcut only. PostgreSQL validates the role,
  * creates the request and (optionally) approves in ONE transaction. */
 export async function submitStaffLeaveRequest(
-  payload: PublicLeaveSubmissionPayload, approveNow: boolean, authorizationNote: string,
+  payload: PublicLeaveSubmissionPayload, approveNow: boolean, authorizationNote: string, health?: HealthSubmission,
 ): Promise<PublicLeaveSubmitResult> {
-  const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_staff_leave_v320',{
-    ...payload,p_approve_now:approveNow,p_authorization_note:authorizationNote.trim()||null,
+  const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_health_leave_v1',{
+    ...payload,...(health?healthPayload(health):{}),p_staff:true,p_approve_now:approveNow,p_authorization_note:authorizationNote.trim()||null,
   });
   if(error) throw new Error(`Pengajuan staf gagal: ${error.message}`);
   const row=(data||{}) as PublicLeaveRpcRow;

@@ -10,7 +10,7 @@ export type PreviewMode = 'mobile' | 'frame' | 'desktop';
 // Presentation/navigation only. Existing App role checks and database RLS remain authoritative.
 const pages: readonly ActivePage[] = [
   'dashboard','ajukan-izin','lengkapi-tugas','approval-izin','approved-leave-list','action-center',
-  'management-analytics','teacher-statistics','jadwal-lengkap','jadwal-kelas','jadwal-ruangan',
+  'management-analytics','medical-records','teacher-statistics','jadwal-lengkap','jadwal-kelas','jadwal-ruangan',
   'guru-pengampu-kelas','list-mapel','jam-kosong-individu','jam-kosong-semua','tabel-jam-kosong',
   'input-pengganti','log-pengganti','statistik','rekap-guru','master-data','schedule-import','schedule-dated-import','temporary-classes',
   'schedule-syaikh-import','schedule-incidental','substitute-constraints','academic-calendar',

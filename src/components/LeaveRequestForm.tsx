@@ -1,3 +1,6 @@
+import {HealthKind,HealthWizard} from "./HealthAssessmentFields";
+import {healthNarrative,validHealth,type HealthAnswers,type LeaveHealthKind} from "../domain/healthAssessment";
+import {healthReminder} from "../infrastructure/repositories/healthRepository";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { SearchableSelect } from "./ui/SearchableSelect";
 import {
@@ -122,6 +125,12 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   const [absenceCategory, setAbsenceCategory] = useState<NewLeaveAbsenceCategory>("PERSONAL");
   const [reason, setReason] = useState("");
   const [detail, setDetail] = useState("");
+  const [healthKind,setHealthKind]=useState<LeaveHealthKind>('');
+  const [healthAnswers,setHealthAnswers]=useState<HealthAnswers>({});
+  const [healthStep,setHealthStep]=useState(false);
+  const [healthWarning,setHealthWarning]=useState(false);
+  useEffect(()=>{setHealthAnswers({});setHealthStep(false);},[teacherName,scheduleDate]);
+  useEffect(()=>{let live=true;setHealthWarning(false);if(healthKind==='SICK'&&teacherName&&scheduleDate)void healthReminder(teacherName,scheduleDate).then(v=>{if(live)setHealthWarning(v);}).catch(()=>{});return()=>{live=false};},[healthKind,teacherName,scheduleDate]);
   const [explicitSelectedKeys, setExplicitSelectedKeys] = useState<Set<string>>(new Set());
   // Form-local authoritative snapshot: does not unmount the parent form when refreshed.
   const [freshSchedule, setFreshSchedule] = useState<{
@@ -409,15 +418,20 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     setDetail("");
   };
 
-  const handleSubmit = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const handleSubmit = async (event?: React.FormEvent, bypass=false) => {
+    event?.preventDefault();
     setError("");
     if (submitInFlight.current || success) return;
     const staffDirect=isStaffForCorrection;
-    if (staffDirect && staffApproveNow && !staffOralNote.trim()) {
+    if(!healthKind||!reason.trim()||!detail.trim()){setError('Pilih kategori, isi alasan dan catatan.');return;}
+    if(bypass&&(!staffDirect||healthKind!=='SICK'))return;
+    if(healthKind==='SICK'&&!healthStep){setHealthStep(true);window.scrollTo(0,0);return;}
+    if(healthKind==='SICK'&&!bypass&&!validHealth(healthAnswers)){setError('Lengkapi kuisioner kesehatan.');return;}
+    const health={kind:healthKind,answers:healthAnswers,bypass};
+    if (staffDirect && staffApproveNow && !bypass && !staffOralNote.trim()) {
       setError("Catatan persetujuan lisan wajib diisi untuk approval langsung.");return;
     }
-    if (staffDirect && staffApproveNow && Object.values(pendingFilesByPeriod as Record<number,File[]>).some(files=>files.length>0)) {
+    if (staffDirect && (staffApproveNow || bypass) && Object.values(pendingFilesByPeriod as Record<number,File[]>).some(files=>files.length>0)) {
       setError("Upload file tugas sebelum approval langsung tidak tersedia. Gunakan link tugas, atau kirim dahulu ke antrean persetujuan.");return;
     }
     if (!isSupabaseConfigured) {
@@ -446,17 +460,19 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
       });
       if (staffDirect) {
         // RPC verifies auth.uid() + server-side staff role, never Admin Mode alone.
-        const submitted=await submitStaffLeaveRequest(payload,staffApproveNow,staffOralNote);
+        const submitted=await submitStaffLeaveRequest(payload,staffApproveNow,staffOralNote,health);
         await finishSubmittedRequest(submitted);
         if (submitted.status === "APPROVED") {
           try { await onChanged?.(); }
           catch { setUploadError("Izin berhasil disetujui, tetapi refresh jadwal gagal. Klik Muat Ulang Data untuk memuat penugasan terbaru."); }
         }
       } else {
-        const submitted = await repository.submit(payload);
+        const submitted = await repository.submit(payload,health);
         const message = [
           `Nama: ${teacherName}`,
           buildManagementLeavePermissionMessage({reason,detail,scheduleDate,requestType,selectedPeriods:selectedSlots.map(slot=>slot.period)}),
+          ...(healthKind==='SICK'?[healthNarrative(healthAnswers)]:[]),
+          ...(healthKind==='SICK'?[`Jenis izin: ${absenceCategory}`,`Keterangan: Sakit`,...tasks.filter(t=>t.description.trim()).map(t=>`Tugas JP ${t.period}: ${t.description}`)]:[]),
           `Kode pengajuan: ${submitted.requestCode}`,
           'Pengajuan sudah tercatat di NEO JADWAL dan masih menunggu persetujuan.',
         ].join('\n');
@@ -498,6 +514,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
 
   const resetForAnother = () => {
     setSuccess(null);
+    setHealthKind('');setHealthAnswers({});setHealthStep(false);
     setError("");
     setUploadError("");
     setStaffApproveNow(false);
@@ -624,7 +641,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
             </button>
           </div>
         </div>
-      ) : (
+      ) : healthStep ? <HealthWizard answers={healthAnswers} setAnswers={setHealthAnswers} staff={isStaffForCorrection} busy={submitting} error={error} previewPrefix={`Nama: ${teacherName}\n${buildManagementLeavePermissionMessage({reason,detail,scheduleDate,requestType,selectedPeriods:selectedSlots.map(slot=>slot.period)})}\nJenis izin: ${absenceCategory}\nKeterangan: Sakit`} onBack={()=>setHealthStep(false)} onSubmit={()=>void handleSubmit()} onBypass={()=>void handleSubmit(undefined,true)}/> : (
         <form onSubmit={handleSubmit} className="neo-op-leave-form grid lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)] gap-6 items-start">
           <div className="neo-op-surface bg-white rounded-3xl border border-slate-200 shadow-sm p-3 sm:p-6 space-y-5">
             <div className="neo-op-section-label"><span>1</span><T>{"Data izin"}</T></div>
@@ -704,8 +721,9 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               </div>
             </div>
 
+            <HealthKind value={healthKind} onChange={v=>{setHealthKind(v);setHealthAnswers({});}} reminder={healthWarning}/>
             <div>
-              <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500"><T>{"Alasan"}</T></label>
+              <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500"><T>{"Alasan"}</T> <span className="normal-case font-normal">(Tulis singkat, karena akan ditampilkan di sistem dan di Broadcast)</span></label>
               <input
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
@@ -715,9 +733,9 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
             </div>
 
             <div>
-              <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500"><T>{"Catatan"}</T> <span className="font-normal normal-case"><T>{"(opsional)"}</T></span></label>
+              <label className="text-xs font-extrabold uppercase tracking-wider text-slate-500"><T>{"Catatan"}</T> <span className="font-normal normal-case">(Rincikan alasan izin. Manajemen memiliki wewenang untuk menolak izin yang tidak dijelaskan urgensinya)</span></label>
               <textarea
-                value={detail}
+                required maxLength={4000} value={detail}
                 onChange={(event) => setDetail(event.target.value)}
                 rows={3}
                 placeholder={t("Keterangan tambahan tentang izin bila diperlukan.")}
@@ -893,10 +911,10 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               )}
               <button
                 type="submit"
-                disabled={submitting || scheduleLoading || assignmentLoading || Boolean(scheduleError || assignmentError) || !checkedAssignments || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !teacherName || !reason.trim() || selectedSlots.length === 0 || !isSupabaseConfigured}
+                disabled={submitting || scheduleLoading || assignmentLoading || Boolean(scheduleError || assignmentError) || !checkedAssignments || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !teacherName || !reason.trim() || !detail.trim() || !healthKind || selectedSlots.length === 0 || !isSupabaseConfigured}
                 className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black px-4 py-3 flex items-center justify-center gap-2 transition-colors"
               >
-                <Send className="w-4 h-4" /> {submitting ? "Mengirim Izin & Tugas..." : isStaffForCorrection ? "Kirim Pengajuan Izin" : "Ajukan Izin & Buka WhatsApp"}
+                <Send className="w-4 h-4" /> {submitting ? "Mengirim Izin & Tugas..." : healthKind==='SICK' ? "Lanjutkan Pengajuan Izin" : isStaffForCorrection ? "Kirim Pengajuan Izin" : "Ajukan Izin & Buka WhatsApp"}
               </button>
               <p className="text-[10px] text-slate-400 text-center mt-2">{isStaffForCorrection?'Staf login: screenshot tidak wajib, persetujuan langsung hanya dengan catatan otorisasi.':'Pengajuan dicatat sebelum WhatsApp dibuka. Kirim pesan kepada manajemen; izin belum disetujui.'} JP free hanya untuk statistik dan tidak menghasilkan badal.</p>
             </div>

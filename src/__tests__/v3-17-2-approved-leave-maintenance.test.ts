@@ -73,8 +73,8 @@ test('SQL enforces authenticated staff, transaction-level correction and audited
 test('public WA submission supersedes proof-first; direct staff submission remains explicitly opt-in to approval',()=>{
   const form=read('src/components/LeaveRequestForm.tsx');
   const migration=read('supabase/migrations/202610180002_v3_17_2_leave_maintenance_staff_submission.sql');
-  assert.match(form,/await repository\.submit\(payload\)/);
-  assert.match(form,/submitStaffLeaveRequest\(payload,staffApproveNow,staffOralNote\)/);
+  assert.match(form,/await repository\.submit\(payload,health\)/);
+  assert.match(form,/submitStaffLeaveRequest\(payload,staffApproveNow,staffOralNote,health\)/);
   assert.match(form,/Catatan persetujuan lisan wajib diisi/);
   assert.match(migration,/p_approve_now boolean default false/);
   assert.match(migration,/ejadwal_decide_leave_request\(v_request_id,'APPROVE',v_note\)/);

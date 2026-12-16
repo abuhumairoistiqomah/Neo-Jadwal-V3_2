@@ -16,8 +16,8 @@ test("management screenshot validates type and size", () => {
 
 test("EX-RC.3.8.10.5 supersedes screenshot-first public UI; legacy evidence RPCs remain", () => {
   const form = source("src/components/LeaveRequestForm.tsx");
-  assert.match(form, /await repository\.submit\(payload\)[\s\S]*window\.location\.assign\(target\)/);
-  assert.match(form, /submitStaffLeaveRequest\(payload,staffApproveNow,staffOralNote\)/);
+  assert.match(form, /await repository\.submit\(payload,health\)[\s\S]*window\.location\.assign\(target\)/);
+  assert.match(form, /submitStaffLeaveRequest\(payload,staffApproveNow,staffOralNote,health\)/);
   assert.doesNotMatch(form, /evidenceModalOpen|createEvidenceDraft/);
   const repo=source("src/infrastructure/repositories/supabasePublicLeaveRepository.ts");
   assert.match(repo,/async uploadEvidence/);

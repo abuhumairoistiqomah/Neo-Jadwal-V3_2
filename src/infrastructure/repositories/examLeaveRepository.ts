@@ -13,3 +13,9 @@ export async function submitExamLeaveWA(input:ExamLeaveInput):Promise<ExamLeaveW
  const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_exam_leave_wa_v1',{p_event_id:input.eventId,p_teacher_id:input.teacherId,p_date:input.date,p_sessions:input.sessions,p_category:input.category,p_reason:input.reason});
  if(error)throw new Error(error.message);if(!isExamLeaveWAReceipt(data))throw new Error('Invalid exam leave receipt');return data;
 }
+
+import {healthPayload,type HealthSubmission} from './healthRepository';
+export async function submitHealthExamLeave(input:ExamLeaveInput,notes:string,health:HealthSubmission,staff:boolean):Promise<ExamLeaveWAReceipt|{status:'PENDING'|'APPROVED';date:string;reused:boolean}>{
+ const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_health_exam_leave_v1',{p_event_id:input.eventId,p_teacher_id:input.teacherId,p_date:input.date,p_sessions:input.sessions,p_category:input.category,p_reason:input.reason,p_notes:notes,...healthPayload(health),p_staff:staff});
+ if(error)throw new Error(error.message);if(!staff&&!isExamLeaveWAReceipt(data))throw new Error('Invalid exam leave receipt');if(staff&&(!data||!['PENDING','APPROVED'].includes(data.status)))throw new Error('Invalid staff receipt');return data;
+}

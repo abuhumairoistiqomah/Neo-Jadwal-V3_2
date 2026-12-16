@@ -139,6 +139,7 @@ export type ActivePage =
   | "approved-leave-list"
   | "action-center"
   | "management-analytics"
+  | "medical-records"
   | "teacher-statistics"
   | "jadwal-lengkap"
   | "jadwal-kelas"

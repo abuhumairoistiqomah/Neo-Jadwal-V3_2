@@ -1,3 +1,5 @@
+import {healthSummaries,type HealthSummary} from "../infrastructure/repositories/healthRepository";
+import {HealthApprovalDetail} from "./MedicalRecords";
 import { absenceCategoryLabel } from "../domain/leaveClassificationV320";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
@@ -97,6 +99,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
   const isStaff = Boolean(userContext?.roles.some((role) => role === "WAKASEK" || role === "ADMIN"));
   const waitingSessions = useMemo(() => groupWaitingBadalRows(waitingRows), [waitingRows]);
 
+  const [healthSummary,setHealthSummary]=useState<HealthSummary[]>([]);
   const loadData = useCallback(async () => {
     if (!isStaff) return;
     setLoading(true);
@@ -107,6 +110,8 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
         repository.listWaitingCoverage(500),
       ]);
       setRequests(queue);
+      setHealthSummary([]);
+      if(queue.length)try {setHealthSummary(await healthSummaries(queue.map(r=>r.id)));}catch { /* details remain on demand */ }
       setWaitingRows(waiting);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -441,6 +446,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
                         </div>
                         <div className="font-black text-lg text-slate-900 mt-2 flex items-center gap-2"><UserRound className="w-4 h-4 text-slate-400" /> {request.teacherName}</div>
                         <div className="text-sm text-slate-600 mt-1">{formatDate(request.scheduleDate)} • {request.reason}</div>
+                        <HealthApprovalDetail regular={request.id} teacher={request.teacherName} date={request.scheduleDate} summary={healthSummary.find(h=>h.request_id===request.id)}/>
                         {request.detail && <div className="text-xs text-slate-500 mt-1">Catatan guru: {request.detail}</div>}
                         <div className="text-[11px] text-slate-400 mt-2">Diajukan {formatSubmittedAt(request.submittedAt)}</div>
                         {request.evidencePath && request.evidenceUploadedAt ? (
