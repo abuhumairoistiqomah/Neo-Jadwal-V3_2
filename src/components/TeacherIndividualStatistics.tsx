@@ -1,3 +1,4 @@
+import {attendanceLeaveLabel} from "../domain/attendanceLeave";
 import { InfoHint } from "./ui/InfoHint";
 import {formatPermissionEventCounts} from "../domain/permissionPatternStatistics";
 import React, { useEffect, useMemo, useState, useRef } from 'react';
@@ -129,7 +130,7 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
     if (weekdayFilter!=='ALL' && dayName(row.date)!==weekdayFilter) return false;
     const teachingAbsent = row.absentPeriods.some(slot => modeMatch(mode,slot.scope));
     const otherAbsent = mode==='ALL' && (row.jpFreeAbsent>0 || row.jp0Absent);
-    return !onlyAbsent || teachingAbsent || otherAbsent;
+    return !onlyAbsent || teachingAbsent || otherAbsent || (!!row.attendanceOnly && modeMatch(mode,row.attendanceOnly.requestType));
   }).slice().reverse(),[stats,mode,weekdayFilter,onlyAbsent]);
   const displayDates = showAllDates ? affectedDates : affectedDates.slice(0,30);
   const reviewSlotsForMode = selected.flatMap(day => day.byPeriod
@@ -265,14 +266,14 @@ export const TeacherIndividualStatistics:React.FC<Props> = ({teachers,schedules,
           <label className="flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={onlyAbsent} onChange={e=>{setOnlyAbsent(e.target.checked);setShowAllDates(false);}}/> Tanggal ada izin saja</label>
         </div>
         <div className="overflow-x-auto"><table className="w-full min-w-[670px] text-center text-xs border-separate border-spacing-1">
-          <thead><tr><th className="p-2 text-left"><T>{"Tanggal"}</T></th>{[1,2,3,4,5,6].map(p=><th key={p} className="p-2"><T>{"JP"}</T>{p}</th>)}<th className="p-2">JP0</th><th className="p-2">JP Free</th></tr></thead>
+          <thead><tr><th className="p-2 text-left"><T>{"Tanggal"}</T></th>{[1,2,3,4,5,6].map(p=><th key={p} className="p-2"><T>{"JP"}</T>{p}</th>)}<th className="p-2">JP0</th><th className="p-2">JP Free</th><th className="p-2">Izin tanpa JP</th></tr></thead>
           <tbody>{displayDates.map(row=><tr key={row.date}><th className="whitespace-nowrap p-2 text-left font-bold text-slate-700">{dayName(row.date)}, {formatDay(row.date)}</th>
             {[1,2,3,4,5,6].map(p=>{
               const absent = row.absentPeriods.find(slot=>slot.period===p && modeMatch(mode,slot.scope));
               const scheduled = row.scheduledPeriods.includes(p);
               return <td key={p} className={`rounded-md p-2 ${absent?'bg-amber-300 text-amber-950 font-black':scheduled?'bg-blue-50 text-blue-800':'bg-slate-50 text-slate-400'}`} title={absent?`Izin ${absent.scope==='FULL_DAY'?'sehari penuh':absent.scope==='PARTIAL'?'parsial':'histori tanpa jenis'}`:scheduled?'Mengajar terjadwal':'Tidak terjadwal'}>{absent?'I':scheduled?'•':'—'}</td>;
             })}
-            <td className="p-2">{mode==='ALL'&&row.jp0Absent?'✓':'—'}</td><td className="p-2">{mode==='ALL'&&row.jpFreeAbsent?row.jpFreeAbsent:'—'}</td>
+            <td className="p-2">{mode==='ALL'&&row.jp0Absent?'✓':'—'}</td><td className="p-2">{mode==='ALL'&&row.jpFreeAbsent?row.jpFreeAbsent:'—'}</td><td className="p-2">{row.attendanceOnly && modeMatch(mode,row.attendanceOnly.requestType) ? attendanceLeaveLabel(row.attendanceOnly.requestType,row.attendanceOnly.startTime,row.attendanceOnly.endTime) : '—'}</td>
           </tr>)}</tbody>
         </table></div>
         {!displayDates.length && <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500">Tidak ada tanggal yang cocok dengan filter.</p>}

@@ -15,12 +15,17 @@ export interface IndividualLeaveUnit {
   requestType?: LeaveScope;
   absenceCategory?: LeaveAbsenceCategory;
 }
+export interface AttendanceDayRecord {
+  date: string; reason: string; requestType: 'FULL_DAY' | 'PARTIAL';
+  absenceCategory: LeaveAbsenceCategory; startTime?: string | null; endTime?: string | null;
+}
 export interface IndividualLeaveProfile {
   teacherId: string;
   teacherName: string;
   dateStart: string;
   dateEnd: string;
   units: IndividualLeaveUnit[];
+  attendanceDays?: AttendanceDayRecord[];
   permissionPatterns?: PermissionPatternStatistics | null;
   permissionPatternError?: string;
 }
@@ -39,6 +44,7 @@ export interface IndividualDateRow {
   absentPeriods: Array<{period: number; scope: LeaveScope}>;
   jpFreeAbsent: number;
   jp0Absent: boolean;
+  attendanceOnly?: AttendanceDayRecord;
 }
 export type LeaveReasonCategory = 'SICK_KEYWORD' | 'OTHER' | 'UNSPECIFIED';
 export interface IndividualLeaveReasonRecord {
@@ -189,6 +195,7 @@ export function buildIndividualTeacherStatistics(input: {
       (scopeOf(old) === 'UNKNOWN' && scopeOf(unit) !== 'UNKNOWN')) uniqueUnits.set(key, unit);
   });
   const units = [...uniqueUnits.values()];
+  const attendanceDays = [...new Map((profile.attendanceDays || []).filter(d=>d.date>=start&&d.date<=end).map(d=>[d.date,d])).values()];
   const teaching = units.filter(unit => unit.periodType === 'TEACHING' && unit.period >= 1);
   const comparable = teaching.filter(unit => expected.has(makeKey(unit.date, unit.period)));
   const free = units.filter(unit => unit.periodType === 'FREE');
@@ -212,6 +219,11 @@ export function buildIndividualTeacherStatistics(input: {
     const scope = scopeOf(unit);
     teachingByScope[scope]++;
     absentDates[scope].add(unit.date);
+  });
+  attendanceDays.forEach(day => {
+    absentDates[day.requestType].add(day.date);
+    const row = chronology.get(day.date) || {date:day.date,scheduled:0,absent:0,scheduledPeriods:[],absentPeriods:[],jpFreeAbsent:0,jp0Absent:false};
+    chronology.set(day.date,{...row,attendanceOnly:day});
   });
   comparable.forEach(unit => {
     const scope = scopeOf(unit);
@@ -249,6 +261,11 @@ export function buildIndividualTeacherStatistics(input: {
     else found.teachingJp++;
     reasonsByDate.set(key, found);
   });
+  attendanceDays.forEach(day => {
+    const reason=day.reason.trim() || 'Tanpa alasan';
+    const key=`${day.date}|${reason.toLocaleLowerCase('id-ID')}|APPROVED|${day.requestType}|${day.absenceCategory}`;
+    if(!reasonsByDate.has(key)) reasonsByDate.set(key,{date:day.date, reason, category:classifyLeaveReason(reason), source:'APPROVED', requestType:day.requestType, absenceCategory:day.absenceCategory,teachingJp:0,homeroomJp:0,freeJp:0,totalJp:0});
+  });
   const leaveReasonRecords = [...reasonsByDate.values()].sort((a,b) =>
     b.date.localeCompare(a.date) || a.reason.localeCompare(b.reason,'id-ID'));
   const reasonsByText = new Map<string, IndividualLeaveReasonSummary & {dateSet: Set<string>}>();
@@ -278,6 +295,10 @@ export function buildIndividualTeacherStatistics(input: {
     if (unit.periodType === 'TEACHING' && unit.period > 0) found.teachingJp++;
     sick.set(key,found);
   });
+  for(const day of attendanceDays.filter(day=>isSicknessReason(day.reason))) {
+    const reason=day.reason.trim(),key=`${day.date}|${reason}`;
+    if(!sick.has(key)) sick.set(key,{date:day.date,reason,teachingJp:0,totalJp:0});
+  }
   const expectedTeachingJp = expected.size;
   const slots = byMode.ALL.flatMap(day => day.byPeriod
     .filter(cell => cell.scheduled >= 5 && cell.absent >= 2)
@@ -297,13 +318,13 @@ export function buildIndividualTeacherStatistics(input: {
       FULL_DAY: absentDates.FULL_DAY.size, PARTIAL: absentDates.PARTIAL.size, UNKNOWN: absentDates.UNKNOWN.size,
     },
     days: byMode.ALL, daysByMode: byMode,
-    categoryBreakdown:summarizeAbsenceCategories(units.map(unit=>({
+    categoryBreakdown:summarizeAbsenceCategories([...units.map(unit=>({
       date:unit.date,period:unit.period,periodType:unit.periodType,
       category:normalizeAbsenceCategory(unit.absenceCategory),
-    }))),
+    })),...attendanceDays.map(day=>({date:day.date,period:null,periodType:"ATTENDANCE_DAY" as const,category:day.absenceCategory}))]),
     leaveReasonRecords, leaveReasonSummary,
     sickRecords:[...sick.values()].sort((a,b)=>b.date.localeCompare(a.date)),
-    chronological:[...chronology.values()].filter(row=>row.scheduled>0 || row.absent>0 || row.jpFreeAbsent>0 || row.jp0Absent).sort((a,b)=>a.date.localeCompare(b.date)),
+    chronological:[...chronology.values()].filter(row=>row.scheduled>0 || row.absent>0 || row.jpFreeAbsent>0 || row.jp0Absent || !!row.attendanceOnly).sort((a,b)=>a.date.localeCompare(b.date)),
     reviewSlots: slots,
   };
 }

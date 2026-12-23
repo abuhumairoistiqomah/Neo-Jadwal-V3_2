@@ -1,3 +1,4 @@
+import {leaveReviewScope} from "../domain/leaveApproval";
 import {healthSummaries,type HealthSummary} from "../infrastructure/repositories/healthRepository";
 import {HealthApprovalDetail} from "./MedicalRecords";
 import { absenceCategoryLabel } from "../domain/leaveClassificationV320";
@@ -219,7 +220,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
       setError(`Nomor WhatsApp ${request.teacherName} belum tersedia di Master Guru.`);
       return;
     }
-    const periods = request.periods.map((period) => `JP ${period.period}`).join(", ") || "-";
+    const periods = leaveReviewScope(request);
     const text = buildLeaveReviewWhatsappMessage({
       teacherName: request.teacherName,
       teacher: findTeacherByName(teachers, request.teacherName),
@@ -442,7 +443,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-mono text-xs font-black bg-slate-100 px-2 py-1 rounded-lg">{request.requestCode}</span>
                           <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-amber-100 text-amber-800">SUBMITTED</span>
-                          <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700">{request.requestType}</span><span className="text-[10px] font-black px-2 py-1 rounded-lg bg-teal-50 text-teal-800">{absenceCategoryLabel(request.absenceCategory || 'UNCLASSIFIED')}</span>
+                          <span className="text-[10px] font-black px-2 py-1 rounded-lg bg-indigo-50 text-indigo-700">{request.attendanceOnly ? leaveReviewScope(request) : request.requestType}</span><span className="text-[10px] font-black px-2 py-1 rounded-lg bg-teal-50 text-teal-800">{absenceCategoryLabel(request.absenceCategory || 'UNCLASSIFIED')}</span>
                         </div>
                         <div className="font-black text-lg text-slate-900 mt-2 flex items-center gap-2"><UserRound className="w-4 h-4 text-slate-400" /> {request.teacherName}</div>
                         <div className="text-sm text-slate-600 mt-1">{formatDate(request.scheduleDate)} • {request.reason}</div>
@@ -467,6 +468,7 @@ export const LeaveApprovalAdmin: React.FC<LeaveApprovalAdminProps> = ({
                       </div>
                     </div>
 
+                    {request.attendanceOnly && <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-sm text-emerald-800">Izin kehadiran • {leaveReviewScope(request)}. Tidak menghasilkan Badal.</div>}
                     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2">
                       {request.periods.map((period) => {
                         const periodSlots = slotByPeriod.get(period.period) || [];

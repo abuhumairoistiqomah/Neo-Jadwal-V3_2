@@ -258,6 +258,8 @@ function addClass(classMap: Map<string, PlannedClass>, rawValue: unknown): strin
 
 export function sanitizeLegacyPayload(raw: unknown): LegacySourceSnapshot {
   const payload = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  // A refused read must never look like an empty Sheet to the comparison/migration tools.
+  if (payload.status === "error") throw new Error(String(payload.message || "Legacy API mengembalikan error."));
   const array = (key: string) => Array.isArray(payload[key]) ? payload[key] as Record<string, unknown>[] : [];
   const accounts = array("akun");
   return {

@@ -132,8 +132,9 @@ export class SupabasePublicLeaveRepository implements PublicLeaveRepository {
 
   /** New public flow: record a pending request, never approve it. */
   async submit(payload: PublicLeaveSubmissionPayload, health?: HealthSubmission): Promise<PublicLeaveSubmitResult> {
-    const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_health_leave_v1',{...payload,...(health?healthPayload(health):{}),p_staff:false,p_approve_now:false,p_authorization_note:null});
+    const {data,error}=await requireSupabaseClient().rpc(payload.p_attendance_start !== undefined ? 'ejadwal_submit_attendance_leave_v1' : 'ejadwal_submit_health_leave_v1',{...payload,...(health?healthPayload(health):{}),p_staff:false,p_approve_now:false,p_authorization_note:null});
     if(error) {
+      if(error.message.includes('ATTENDANCE_LEAVE_HAS_ACTIVE_JP')) throw new Error('JP aktif ditemukan di server. Perbarui jadwal sebelum mengirim izin.');
       if(error.message.includes('DUPLICATE_ACTIVE_LEAVE_REQUEST')) throw new Error('Guru sudah memiliki pengajuan izin aktif untuk tanggal ini.');
       throw new Error(`Gagal mengirim pengajuan izin: ${error.message}`);
     }
@@ -156,7 +157,7 @@ export class SupabasePublicLeaveRepository implements PublicLeaveRepository {
 export async function submitStaffLeaveRequest(
   payload: PublicLeaveSubmissionPayload, approveNow: boolean, authorizationNote: string, health?: HealthSubmission,
 ): Promise<PublicLeaveSubmitResult> {
-  const {data,error}=await requireSupabaseClient().rpc('ejadwal_submit_health_leave_v1',{
+  const {data,error}=await requireSupabaseClient().rpc(payload.p_attendance_start !== undefined ? 'ejadwal_submit_attendance_leave_v1' : 'ejadwal_submit_health_leave_v1',{
     ...payload,...(health?healthPayload(health):{}),p_staff:true,p_approve_now:approveNow,p_authorization_note:authorizationNote.trim()||null,
   });
   if(error) throw new Error(`Pengajuan staf gagal: ${error.message}`);

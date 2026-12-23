@@ -1,5 +1,7 @@
 # V3.6 Legacy Migration Runbook
 
+> **Closed on 2026-12-23.** `Code.gs` no longer reads Google Sheets, so the migration and comparison tools below stop with an error. Kept for history only.
+
 1. Back up the staging Spreadsheet and Supabase staging project.
 2. Update the staging Apps Script with V3.6 `Code.gs` and deploy a new version of the existing Web App deployment.
 3. Confirm the `/exec?migration=1` response works. Do not share the response if an older backend still includes credentials.

@@ -1,0 +1,34 @@
+EX-RC.3.8.11.1 — QA summary (2026-12-22)
+Baseline: EX-RC.3.8.11 GITHUB-READY archive kept immutable.
+
+PASS npm lockfile regeneration + npm ci (Supabase JS 2.109.0; xlsx 0.18.5).
+PASS TypeScript (npm run lint / tsc --noEmit).
+PASS Vite production build (npm run build; build-only environment, not a deployment).
+PASS focused 54 original tests via native TS loader; 9 new attendance tests.
+PASS full regression comparison via installed tsx loader:
+ Baseline: 1327 tests, 1319 pass, 8 fail.
+ Candidate: 1336 tests, 1328 pass, 8 fail.
+ Same exact failure names; +9 passes, no new failures.
+PASS local PostgreSQL/PGlite: 120 non-verifier migrations executed including the candidate; minimal local auth/storage schemas, not live Supabase.
+PASS read-only verifier: 10 checks true; invalid attendance children 0.
+PASS transactional staging smoke (locally simulated):
+ active-JP bypass denied, public 0-JP submission, duplicate denial, invalid time denial, incomplete sick questionnaire denial,
+ staff approval, sick bypass, no JP/Badal/task rows, category/individual/effective/fallback/management day aggregates,
+ anonymous bypass and private detail access denied; ROLLBACK succeeded.
+
+Known legacy failures (identical both versions):
+  - Dashboard uses slot contact and blocks past-date contact even in stale browser
+  - RC3.4.8 guest schedules are loaded from a Supabase RPC, not GAS
+  - RC3.4: UI, Supabase RPC and SQL migration are wired to dated-time fields
+  - RC4.2: general no-substitute picker and authoritative atomic mixed-write RPC
+  - V3.16.3: desktop, collapsed desktop, and mobile share section metadata
+  - V3.16.3: every existing admin route is preserved and grouped logically
+  - admin shell has scrollable navigation and Supabase runtime paths
+  - calendar display decisions and existing effective time / daily hide callbacks remain wired
+
+Limitations:
+- The legacy tsx CLI tries to create an IPC socket denied in this sandbox. Equivalent node --import tsx --test runs successfully.
+- No browser/mobile UAT or actual Supabase staging/production deployment. The local SQL harness used PGlite and minimal auth/storage shims.
+- Daily permission pattern JP statistics remain based on recorded JP; do not infer lateness/early departure from no-JP partial time.
+- Old weekday FREE fallback intentionally unchanged.
+Release status: staging candidate. Production HOLD until actual Supabase staging verifier + UAT + management authorization.

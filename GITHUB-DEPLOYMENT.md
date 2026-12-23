@@ -1,20 +1,14 @@
-# NEO JADWAL V4.1 — EX-RC.3.8.11 (GitHub package)
+# NEO JADWAL V4.1 — EX-RC.3.8.11.1 (GitHub package)
+Status: STAGING CANDIDATE — production HOLD pending Supabase staging/UAT.
 
-Status: STAGING CANDIDATE — production HOLD. Use a private repository: legacy source and test fixtures contain internal school references and potentially personal data. Do not publish this repository publicly without a separate privacy review.
-
-## Upload
-
-Extract the ZIP and commit its contents (package.json, src/, supabase/, etc.) to a staging branch of the existing repository. Do not commit the ZIP itself as a replacement for source code. If using GitHub's browser uploader, include hidden files such as .gitignore and .env.example; Git or GitHub Desktop is preferable for a repository of this size.
-
-## Environment
-
-Copy .env.example to .env.local for local use and supply your own staging configuration. For a Vercel preview deployment, set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in project environment variables for Preview (and separately for Production after approval). Use only browser-safe Supabase publishable/anon values, never a service-role or secret key. Never commit .env.local or real API keys.
-
-## Build and release
-
-- Install: npm ci
-- Validate: npm run lint, npm run build, npm run test:health, npm run test:leave-parity, npm run test:exam, npm test
-- Build output: dist (Vite)
-- Follow EX-RC.3.8.11-Release-Notes.md for staging SQL preflight, migration, verifier, smoke and UAT.
-
-This archive is a repackaging of the previous candidate, not a new application release. Build and live SQL/RLS verification remain pending.
+1. Extract ZIP, commit contents (package.json, src/, supabase/, etc.) to your **private** staging branch, not the ZIP itself. Include .gitignore and .env.example. Source and historical fixtures contain internal school references, so do not publish to a public repository without a privacy review.
+2. Apply migration `supabase/migrations/202612220001_v4_1_exrc38111_attendance_leave.sql` once, **after** EX-RC.3.8.11's 202612160001. Use preflight, verifier and staging rollback smoke from supabase/verifiers per release notes.
+3. Local: copy .env.example to .env.local and populate your staging configuration. For Vercel Preview, configure VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY as environment variables. Never commit .env.local, service-role or secret keys.
+4. Build:
+   * npm ci
+   * npm run lint
+   * npm run build
+   * npm run test:attendance
+   * node --import tsx --test src/__tests__/*.test.ts (full regression)
+5. Build output: dist (Vite). Preview and complete UAT before enabling production. Eight baseline test failures remain, and production Supabase has not been validated by this package.
+See EX-RC.3.8.11.1-Release-Notes.md for detailed scope, deployment and recovery.

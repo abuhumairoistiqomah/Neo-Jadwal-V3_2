@@ -19,6 +19,10 @@ export class TeacherIndividualStatisticsRepository {
       permissionPatternError:patterns.error,
       teacherId:String(raw.teacher_id || teacherId), teacherName:String(raw.teacher_name || ''),
       dateStart:String(raw.date_start || dateStart), dateEnd:String(raw.date_end || dateEnd),
+      attendanceDays: Array.isArray(raw.attendance_days) ? raw.attendance_days.filter((row:any)=>/^\d{4}-\d{2}-\d{2}$/.test(String(row.date)) && ['FULL_DAY','PARTIAL'].includes(row.request_type)).map((row:any)=>({
+        date:String(row.date),reason:String(row.reason||''),requestType:row.request_type as 'FULL_DAY'|'PARTIAL',
+        absenceCategory:normalizeAbsenceCategory(row.absence_category),startTime:row.start_time,endTime:row.end_time,
+      })) : [],
       units:raw.units.map((row: any) => ({
         date:String(row.date || ''),period:Number(row.period),
         periodType:row.period_type === 'FREE' ? 'FREE' as const : 'TEACHING' as const,

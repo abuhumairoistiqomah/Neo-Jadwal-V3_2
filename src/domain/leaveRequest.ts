@@ -1,3 +1,4 @@
+import {validAttendanceLeave, type AttendanceLeave} from "./attendanceLeave";
 import { JAM_TIME_MAP, LEAVE_JPS } from "../constants/schedule";
 import { getAcademicCalendarEvent, isAcademicCalendarActive } from "./calendar";
 import { isDateInRange } from "./date";
@@ -65,9 +66,13 @@ export interface PublicLeaveSubmissionInput {
   detail?: string;
   slots: LeaveRequestPeriodDraft[];
   tasks?: LeaveRequestTaskDraft[];
+  attendanceOnly?: AttendanceLeave;
 }
 
 export interface PublicLeaveSubmissionPayload {
+  /** Present only for the dedicated attendance-only RPC. */
+  p_attendance_start?: string | null;
+  p_attendance_end?: string | null;
   p_teacher_name: string;
   p_schedule_date: string;
   p_request_type: LeaveRequestType;
@@ -342,8 +347,12 @@ export function buildPublicLeaveSubmission(
     throw new Error("Kategori izin harus Urusan Pribadi atau Tugas Sekolah.");
   }
   if (!reason) throw new Error("Alasan izin wajib diisi.");
-  if (!Array.isArray(input.slots) || input.slots.length === 0) {
+  if (!Array.isArray(input.slots) || (input.slots.length === 0 && !input.attendanceOnly)) {
     throw new Error("Pilih minimal satu JP yang terdampak.");
+  }
+
+  if (input.attendanceOnly && (input.slots.length || input.tasks?.length || !validAttendanceLeave(input.requestType, input.attendanceOnly))) {
+    throw new Error("Izin tanpa JP: isi jam mulai dan selesai yang valid untuk sebagian hari; JP dan tugas tidak boleh disertakan.");
   }
 
   const seenPeriods = new Set<number>();
@@ -414,6 +423,7 @@ export function buildPublicLeaveSubmission(
   }
 
   return {
+    ...(input.attendanceOnly ? { p_attendance_start: input.attendanceOnly.startTime, p_attendance_end: input.attendanceOnly.endTime } : {}),
     p_teacher_name: teacherName,
     p_schedule_date: scheduleDate,
     p_request_type: input.requestType,

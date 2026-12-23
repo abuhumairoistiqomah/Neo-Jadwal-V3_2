@@ -135,11 +135,12 @@ export function buildManagementLeavePermissionMessage(args: {
   scheduleDate?: string;
   requestType?: "FULL_DAY" | "PARTIAL";
   selectedPeriods?: number[];
+  attendanceOnly?: {startTime:string|null;endTime:string|null};
 }): string {
   const reason = [args.reason, args.detail].map((part) => String(part || "").trim()).filter(Boolean).join(" — ");
   const date = String(args.scheduleDate || "").trim();
   const periods = [...new Set((args.selectedPeriods || []).filter(Number.isInteger))].sort((a, b) => a - b);
-  const duration = args.requestType === "FULL_DAY"
+  const duration = args.attendanceOnly ? (args.requestType === "FULL_DAY" ? `1 hari penuh (${date}) — tanpa JP` : `${args.attendanceOnly.startTime}–${args.attendanceOnly.endTime} WIB pada ${date} — tanpa JP`) : args.requestType === "FULL_DAY"
     ? (date ? `1 hari penuh (${date})` : "[Isi tanggal dan lama izin]")
     : periods.length
       ? `${periods.length} JP (JP ${periods.join(", ")})${date ? ` pada ${date}` : ""}`

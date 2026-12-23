@@ -1,3 +1,4 @@
+import {leaveReviewScope} from "../domain/leaveApproval";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
@@ -229,7 +230,7 @@ export const OperationalActionCenter: React.FC<OperationalActionCenterProps> = (
                   <ClipboardCheck className="h-5 w-5 shrink-0 text-amber-500" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-black text-slate-900">{request.teacherName}</div>
-                    <div className="mt-0.5 text-xs font-semibold text-slate-500">{formatDate(request.scheduleDate)} • {request.periods.length} JP • {request.requestCode}</div>
+                    <div className="mt-0.5 text-xs font-semibold text-slate-500">{formatDate(request.scheduleDate)} • {request.attendanceOnly ? leaveReviewScope(request) : `${request.periods.length} JP`} • {request.requestCode}</div>
                   </div>
                   <ChevronRight className="h-4 w-4 text-slate-300" />
                 </button>

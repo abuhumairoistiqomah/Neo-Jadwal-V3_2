@@ -1,3 +1,4 @@
+import {attendanceLeaveLabel} from "./attendanceLeave";
 import type { LeaveAbsenceCategory } from "./leaveClassificationV320";
 
 export type LeaveWorkflowStatus = "SUBMITTED" | "APPROVED" | "DECLINED" | "CANCELLED" | string;
@@ -39,6 +40,9 @@ export interface LeaveReviewRequest {
   scheduleDate: string;
   requestType: "FULL_DAY" | "PARTIAL" | string;
   absenceCategory?: LeaveAbsenceCategory;
+  attendanceOnly?: boolean;
+  attendanceStart?: string | null;
+  attendanceEnd?: string | null;
   reason: string;
   detail: string | null;
   status: LeaveWorkflowStatus;
@@ -48,6 +52,10 @@ export interface LeaveReviewRequest {
   periods: LeaveReviewPeriod[];
   slots: LeaveReviewSlot[];
   tasks: LeaveReviewTask[];
+}
+
+export function leaveReviewScope(request: LeaveReviewRequest): string {
+  return request.attendanceOnly ? attendanceLeaveLabel(request.requestType,request.attendanceStart,request.attendanceEnd) : request.periods.map(p=>`JP ${p.period}`).join(", ") || "-";
 }
 
 export interface LeaveDecisionResult {

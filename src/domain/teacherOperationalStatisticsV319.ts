@@ -55,7 +55,7 @@ export function buildDutyHistoryByChunks(input:TeacherDutyLogInput):RecordedDuty
 }
 export function summarizeOperationalTeacherActivity(canonical:CanonicalTeacherActivity,days:ReadonlyArray<RecordedDutyDay>):OperationalTeacherActivity {
   const total=canonical.effectiveTeachingJp+canonical.leaveJp;
-  const hasLeave=(d:RecordedDutyDay)=>d.approvedTeachingLeavePeriods.length+d.freeLeavePeriods.length>0;
+  const hasLeave=(d:RecordedDutyDay)=>d.approvedTeachingLeavePeriods.length+d.freeLeavePeriods.length>0||d.attendanceOnly===true;
   return {
     canonical,teachingPct:total?canonical.effectiveTeachingJp/total*100:null,
     leavePct:total?canonical.leaveJp/total*100:null,operationalDays:[...days],

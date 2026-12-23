@@ -28,7 +28,7 @@ export class SupabaseLeaveApprovalRepository implements LeaveApprovalRepository 
     const safeLimit = Math.max(1, Math.min(250, Math.trunc(limit)));
     const { data: requests, error: requestError } = await client
       .from("leave_requests")
-      .select("id,teacher_id,date_start,date_end,reason,detail,status,submitted_at,request_code,request_type,absence_category,evidence_path,evidence_uploaded_at")
+      .select("id,teacher_id,date_start,date_end,reason,detail,status,submitted_at,request_code,request_type,absence_category,evidence_path,evidence_uploaded_at,attendance_only,attendance_start,attendance_end")
       .eq("status", "SUBMITTED")
       .order("submitted_at", { ascending: true })
       .limit(safeLimit);
@@ -140,6 +140,9 @@ export class SupabaseLeaveApprovalRepository implements LeaveApprovalRepository 
       scheduleDate: String(row.date_start || ""),
       requestType: String(row.request_type || "PARTIAL"),
       absenceCategory: normalizeAbsenceCategory(row.absence_category),
+      attendanceOnly: row.attendance_only === true,
+      attendanceStart: row.attendance_start ?? null,
+      attendanceEnd: row.attendance_end ?? null,
       reason: String(row.reason || ""),
       detail: row.detail ? String(row.detail) : null,
       status: String(row.status || "SUBMITTED"),

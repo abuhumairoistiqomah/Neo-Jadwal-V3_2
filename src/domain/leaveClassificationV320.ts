@@ -12,7 +12,7 @@ export const normalizeAbsenceCategory = (value:unknown): LeaveAbsenceCategory =>
 export const absenceCategoryLabel = (value:LeaveAbsenceCategory):string =>
   value === 'PERSONAL' ? 'Urusan Pribadi' : value === 'SCHOOL_DUTY' ? 'Tugas Sekolah' : 'Belum Dikategorikan';
 
-export interface LeaveCategoryUnit {date:string; period:number; periodType:'TEACHING'|'FREE'; category:LeaveAbsenceCategory}
+export type LeaveCategoryUnit = {date:string; category:LeaveAbsenceCategory} & ({period:number;periodType:'TEACHING'|'FREE'} | {period:null;periodType:'ATTENDANCE_DAY'});
 /** Unique (date,JP); classification is not a physical attendance assertion. */
 export function summarizeAbsenceCategories(units:ReadonlyArray<LeaveCategoryUnit>) {
   const priority: Record<LeaveAbsenceCategory,number> = {PERSONAL:3,SCHOOL_DUTY:2,UNCLASSIFIED:1};
@@ -31,6 +31,7 @@ export function summarizeAbsenceCategories(units:ReadonlyArray<LeaveCategoryUnit
   for(const unit of unique.values()) {
     const bucket=result[unit.category];
     days[unit.category].add(unit.date);
+    if(unit.periodType==='ATTENDANCE_DAY') continue;
     if(unit.periodType==='TEACHING' && unit.period>0) bucket.teachingJp++;
     else bucket.otherJp++;
     bucket.totalJp++;

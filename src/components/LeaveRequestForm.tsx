@@ -1,3 +1,4 @@
+import {validAttendanceLeave, attendanceLeaveLabel} from "../domain/attendanceLeave";
 import {HealthKind,HealthWizard} from "./HealthAssessmentFields";
 import {healthNarrative,validHealth,type HealthAnswers,type LeaveHealthKind} from "../domain/healthAssessment";
 import {healthReminder} from "../infrastructure/repositories/healthRepository";
@@ -121,6 +122,8 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   const [teacherName, setTeacherName] = useState(() => selectedTeacherExists ? selectedTeacher : "");
   const [teacherTouched, setTeacherTouched] = useState(false);
   const [scheduleDate, setScheduleDate] = useState(localDateString);
+  const [attendanceStart,setAttendanceStart]=useState("");
+  const [attendanceEnd,setAttendanceEnd]=useState("");
   const [requestType, setRequestType] = useState<LeaveRequestType>("FULL_DAY");
   const [absenceCategory, setAbsenceCategory] = useState<NewLeaveAbsenceCategory>("PERSONAL");
   const [reason, setReason] = useState("");
@@ -128,6 +131,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
   const [healthKind,setHealthKind]=useState<LeaveHealthKind>('');
   const [healthAnswers,setHealthAnswers]=useState<HealthAnswers>({});
   const [healthStep,setHealthStep]=useState(false);
+  const healthScopeRef=useRef("");
   const [healthWarning,setHealthWarning]=useState(false);
   useEffect(()=>{setHealthAnswers({});setHealthStep(false);},[teacherName,scheduleDate]);
   useEffect(()=>{let live=true;setHealthWarning(false);if(healthKind==='SICK'&&teacherName&&scheduleDate)void healthReminder(teacherName,scheduleDate).then(v=>{if(live)setHealthWarning(v);}).catch(()=>{});return()=>{live=false};},[healthKind,teacherName,scheduleDate]);
@@ -172,6 +176,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     taskUploadToken: string;
     taskUploadExpiresAt: string;
     scheduleDate: string;
+    attendanceLabel?: string;
     teachingPeriods: Array<{ period: number; classCode: string; subject: string }>;
   } | null>(null);
 
@@ -247,6 +252,10 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     ? reconcileLeaveAssignments(localSlots,checkedAssignments.rows)
     : {slots:[],correctedPeriods:[]}, [localSlots,checkedAssignments,assignmentError]);
   const availableSlots = parity.slots;
+  const verified = !scheduleLoading && !scheduleError && !!freshSchedule && freshSchedule.date === scheduleDate && freshSchedule.refresh === scheduleRefresh && !assignmentLoading && !assignmentError && !!checkedAssignments;
+  const attendanceOnly = verified && !!teacherName && availableSlots.length === 0;
+  const attendance = attendanceOnly ? {startTime:requestType === "FULL_DAY" ? null : attendanceStart,endTime:requestType === "FULL_DAY" ? null : attendanceEnd} : undefined;
+
 
   // Explicit clicks and automatically bridged FREE JPs are separate. Releasing
   // an endpoint removes its formerly automatic FREE selection as well.
@@ -262,7 +271,10 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     [availableSlots, selectedSlotKeys],
   );
 
+  const validScope = attendance ? validAttendanceLeave(requestType,attendance) : selectedSlots.length > 0;
+
   useEffect(() => {
+    setAttendanceStart(""); setAttendanceEnd("");
     // Explicit choices on a different date or for a different teacher are unsafe.
     lastSlotSignatures.current = new Map();
     setScheduleChanged(false);
@@ -379,7 +391,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     const uploadFailures: string[] = [];
     for (const [periodKey, files] of Object.entries(pendingFilesByPeriod) as Array<[string, File[]]>) {
       const period = Number(periodKey);
-      if (converted.has(period)) continue; // FREE periods have no teaching task/coverage.
+      if (attendance || !selectedSlots.some(slot=>slot.period===period && slot.periodType==="TEACHING") || converted.has(period)) continue; // FREE periods have no teaching task/coverage.
       for (const taskFile of files || []) {
         try {
           const uploaded = await uploadPublicLeaveTaskFile({
@@ -410,6 +422,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
       taskUploadToken: draft.taskUploadToken,
       taskUploadExpiresAt: draft.taskUploadExpiresAt,
       scheduleDate,
+      attendanceLabel: attendance ? attendanceLeaveLabel(requestType,attendance.startTime,attendance.endTime) : undefined,
       teachingPeriods: selectedSlots
         .filter((slot) => slot.periodType === "TEACHING" && slot.period > 0 && !converted.has(slot.period))
         .map((slot) => ({ period: slot.period, classCode: slot.classCode, subject: slot.subject })),
@@ -425,20 +438,23 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
     const staffDirect=isStaffForCorrection;
     if(!healthKind||!reason.trim()||!detail.trim()){setError('Pilih kategori, isi alasan dan catatan.');return;}
     if(bypass&&(!staffDirect||healthKind!=='SICK'))return;
-    if(healthKind==='SICK'&&!healthStep){setHealthStep(true);window.scrollTo(0,0);return;}
+    if(!verified || !validScope){setError('Periksa jadwal dan cakupan izin. Untuk izin sebagian hari tanpa JP, isi jam mulai dan selesai.');return;}
+    const scopeFingerprint=JSON.stringify([teacherName,scheduleDate,requestType,attendance,selectedSlots.map(slot=>[slot.key,slot.periodType,slot.assignments])]);
+    if(healthKind==='SICK'&&!healthStep){healthScopeRef.current=scopeFingerprint;setHealthStep(true);window.scrollTo(0,0);return;}
+    if(healthKind==='SICK'&&healthScopeRef.current!==scopeFingerprint){setHealthStep(false);setError('Cakupan izin berubah. Periksa kembali JP atau jam izin sebelum mengirim.');return;}
     if(healthKind==='SICK'&&!bypass&&!validHealth(healthAnswers)){setError('Lengkapi kuisioner kesehatan.');return;}
     const health={kind:healthKind,answers:healthAnswers,bypass};
     if (staffDirect && staffApproveNow && !bypass && !staffOralNote.trim()) {
       setError("Catatan persetujuan lisan wajib diisi untuk approval langsung.");return;
     }
-    if (staffDirect && (staffApproveNow || bypass) && Object.values(pendingFilesByPeriod as Record<number,File[]>).some(files=>files.length>0)) {
+    if (!attendance && staffDirect && (staffApproveNow || bypass) && Object.values(pendingFilesByPeriod as Record<number,File[]>).some(files=>files.length>0)) {
       setError("Upload file tugas sebelum approval langsung tidak tersedia. Gunakan link tugas, atau kirim dahulu ke antrean persetujuan.");return;
     }
     if (!isSupabaseConfigured) {
       setError("Supabase belum dikonfigurasi. Pengajuan tidak dikirim.");
       return;
     }
-    if (scheduleLoading || scheduleError || !freshSchedule || assignmentLoading || assignmentError || !checkedAssignments || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || selectedSlots.length === 0) {
+    if (scheduleLoading || scheduleError || !freshSchedule || assignmentLoading || assignmentError || !checkedAssignments || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !validScope) {
       setError("Jadwal efektif belum diverifikasi. Tunggu atau klik Perbarui jadwal.");
       return;
     }
@@ -456,7 +472,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
         });
       const payload = buildPublicLeaveSubmission({
         teacherName, scheduleDate, requestType, absenceCategory, reason, detail,
-        slots: selectedSlots, tasks,
+        slots: selectedSlots, tasks, attendanceOnly:attendance,
       });
       if (staffDirect) {
         // RPC verifies auth.uid() + server-side staff role, never Admin Mode alone.
@@ -470,7 +486,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
         const submitted = await repository.submit(payload,health);
         const message = [
           `Nama: ${teacherName}`,
-          buildManagementLeavePermissionMessage({reason,detail,scheduleDate,requestType,selectedPeriods:selectedSlots.map(slot=>slot.period)}),
+          buildManagementLeavePermissionMessage({reason,detail,scheduleDate,requestType,selectedPeriods:selectedSlots.map(slot=>slot.period),attendanceOnly:attendance}),
           ...(healthKind==='SICK'?[healthNarrative(healthAnswers)]:[]),
           ...(healthKind==='SICK'?[`Jenis izin: ${absenceCategory}`,`Keterangan: Sakit`,...tasks.filter(t=>t.description.trim()).map(t=>`Tugas JP ${t.period}: ${t.description}`)]:[]),
           `Kode pengajuan: ${submitted.requestCode}`,
@@ -594,7 +610,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
           <div className="mt-5 inline-flex flex-col items-center rounded-2xl border border-slate-200 bg-slate-50 px-6 py-4">
             <span className="text-[11px] uppercase tracking-widest font-bold text-slate-400"><T>{"Kode Pengajuan"}</T></span>
             <strong className="font-mono text-xl text-slate-900 mt-1 select-all">{success.requestCode}</strong>
-            <span className="text-xs text-slate-500 mt-2">{success.slotCount} <T>{"JP ketidakhadiran tercatat"}</T></span>
+            <span className="text-xs text-slate-500 mt-2">{success.attendanceLabel ? `${success.attendanceLabel} • 0 JP tercatat` : <>{success.slotCount} <T>{"JP ketidakhadiran tercatat"}</T></>}</span>
             <span className="text-[11px] text-slate-400 mt-1">{success.teachingSlotCount} <T>{"kelas butuh coverage •"}</T> {success.freePeriodCount} <T>{"JP free"}</T></span>
             {success.convertedFreePeriods.length > 0 && <span className="text-[11px] font-semibold text-emerald-800 mt-2">JP {success.convertedFreePeriods.join(", ")} dikoreksi menjadi FREE karena tidak ada pengajaran aktif. Izin tetap tercatat tanpa badal fiktif.</span>}
           </div>
@@ -641,7 +657,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
             </button>
           </div>
         </div>
-      ) : healthStep ? <HealthWizard answers={healthAnswers} setAnswers={setHealthAnswers} staff={isStaffForCorrection} busy={submitting} error={error} previewPrefix={`Nama: ${teacherName}\n${buildManagementLeavePermissionMessage({reason,detail,scheduleDate,requestType,selectedPeriods:selectedSlots.map(slot=>slot.period)})}\nJenis izin: ${absenceCategory}\nKeterangan: Sakit`} onBack={()=>setHealthStep(false)} onSubmit={()=>void handleSubmit()} onBypass={()=>void handleSubmit(undefined,true)}/> : (
+      ) : healthStep ? <HealthWizard answers={healthAnswers} setAnswers={setHealthAnswers} staff={isStaffForCorrection} busy={submitting} error={error} previewPrefix={`Nama: ${teacherName}\n${buildManagementLeavePermissionMessage({reason,detail,scheduleDate,requestType,selectedPeriods:selectedSlots.map(slot=>slot.period),attendanceOnly:attendance})}\nJenis izin: ${absenceCategory}\nKeterangan: Sakit`} onBack={()=>setHealthStep(false)} onSubmit={()=>void handleSubmit()} onBypass={()=>void handleSubmit(undefined,true)}/> : (
         <form onSubmit={handleSubmit} className="neo-op-leave-form grid lg:grid-cols-[minmax(0,1fr)_minmax(320px,0.8fr)] gap-6 items-start">
           <div className="neo-op-surface bg-white rounded-3xl border border-slate-200 shadow-sm p-3 sm:p-6 space-y-5">
             <div className="neo-op-section-label"><span>1</span><T>{"Data izin"}</T></div>
@@ -708,15 +724,15 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
                   className={`rounded-xl border px-4 py-3 text-left transition-colors ${requestType === "FULL_DAY" ? "border-emerald-400 bg-emerald-50 text-emerald-900" : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"}`}
                 >
                   <div className="font-extrabold text-sm"><T>{"Sehari penuh"}</T></div>
-                  <div className="text-[11px] opacity-70 mt-0.5"><T>{"Semua JP sekolah aktif, termasuk JP free, otomatis dipilih."}</T></div>
+                  <div className="text-[11px] opacity-70 mt-0.5"><T>{"Semua JP sekolah aktif otomatis dipilih; jika tidak ada JP, izin tetap dicatat sehari penuh."}</T></div>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleRequestType("PARTIAL")}
                   className={`rounded-xl border px-4 py-3 text-left transition-colors ${requestType === "PARTIAL" ? "border-emerald-400 bg-emerald-50 text-emerald-900" : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"}`}
                 >
-                  <div className="font-extrabold text-sm"><T>{"Sebagian JP"}</T></div>
-                  <div className="text-[11px] opacity-70 mt-0.5">Centang dimulai kosong; JP FREE di antara dua JP izin dipilih otomatis.</div>
+                  <div className="font-extrabold text-sm">{attendanceOnly ? <T>{"Sebagian hari"}</T> : <T>{"Sebagian JP"}</T>}</div>
+                  <div className="text-[11px] opacity-70 mt-0.5">Pilih JP yang terdampak; jika tidak ada JP, tentukan rentang jam.</div>
                 </button>
               </div>
             </div>
@@ -812,8 +828,8 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
           <div className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden lg:sticky lg:top-4">
             <div className="neo-op-dark-heading px-5 py-4 bg-slate-900 text-white">
               <div className="neo-op-section-label"><span>2</span><T>{"Periode izin dan tugas"}</T></div>
-              <div className="flex items-center gap-2 font-black"><Clock3 className="w-5 h-5 text-emerald-300" /> <T>{"JP Ketidakhadiran"}</T></div>
-              <div className="text-xs text-slate-300 mt-1"><T>{"JP-0 Homeroom digantikan hanya bila tugasnya aktif. Guru boleh mengajukan izin meski semua JP FREE; JP FREE tidak membuat badal."}</T></div>
+              <div className="flex items-center gap-2 font-black"><Clock3 className="w-5 h-5 text-emerald-300" /> {attendanceOnly ? <T>{"Cakupan izin kehadiran"}</T> : <T>{"JP Ketidakhadiran"}</T>}</div>
+              <div className="text-xs text-slate-300 mt-1"><T>{"JP-0 Homeroom digantikan hanya bila tugasnya aktif. Izin tetap dapat diajukan tanpa JP; tidak membuat badal."}</T></div>
             </div>
 
             <div className="px-4 pt-3 flex items-center justify-between gap-2">
@@ -832,7 +848,13 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
                 <div className="p-5 text-center text-sm text-slate-400"><T>{"Pilih guru terlebih dahulu."}</T></div>
               ) : availableSlots.length === 0 ? (
                 <div className="p-5 text-center text-sm text-slate-500 bg-slate-50 rounded-xl border border-slate-200">
-                  <T>{"Tidak ada JP sekolah aktif yang dapat diajukan pada tanggal ini. Hari/libur penuh dan JP yang sudah tercatat izin tidak ditampilkan."}</T>
+                  <div className="font-black text-slate-800">Izin kehadiran tanpa JP</div>
+                  <p className="mt-2">Tidak ada JP yang ditampilkan. Izin tetap dapat diajukan jika guru wajib hadir. Tidak ada Badal yang dibuat.</p>
+                  {requestType === "FULL_DAY" ? <p className="mt-3 font-bold text-emerald-700">Sehari penuh • 0 JP</p> : <div className="mt-3 grid grid-cols-2 gap-2 text-left">
+                    <label className="text-xs font-semibold">Jam mulai (WIB)<input type="time" required value={attendanceStart} onChange={e=>setAttendanceStart(e.target.value)} className="mt-1 w-full border rounded-lg bg-white p-2"/></label>
+                    <label className="text-xs font-semibold">Jam selesai (WIB)<input type="time" required value={attendanceEnd} onChange={e=>setAttendanceEnd(e.target.value)} className="mt-1 w-full border rounded-lg bg-white p-2"/></label>
+                    {attendanceStart && attendanceEnd && !validScope && <p className="col-span-2 text-xs text-red-700">Jam selesai harus setelah jam mulai.</p>}
+                  </div>}
                 </div>
               ) : (
                 availableSlots.map((slot) => {
@@ -876,8 +898,8 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
 
             <div className="border-t border-slate-100 p-4 bg-slate-50">
               <div className="flex justify-between text-xs font-semibold text-slate-500 mb-3">
-                <span><T>{"JP dipilih"}</T></span>
-                <span className="text-slate-900 font-black">{selectedSlots.length} / {availableSlots.length}</span>
+                <span>{attendanceOnly ? <T>{"JP terdampak"}</T> : <T>{"JP dipilih"}</T>}</span>
+                <span className="text-slate-900 font-black">{attendanceOnly ? "0 JP" : `${selectedSlots.length} / ${availableSlots.length}`}</span>
               </div>
               {error && <div className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">{error}</div>}
               {correctionSuccess && <div className="mb-3 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">{correctionSuccess}</div>}
@@ -911,7 +933,7 @@ export const LeaveRequestForm: React.FC<LeaveRequestFormProps> = ({
               )}
               <button
                 type="submit"
-                disabled={submitting || scheduleLoading || assignmentLoading || Boolean(scheduleError || assignmentError) || !checkedAssignments || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !teacherName || !reason.trim() || !detail.trim() || !healthKind || selectedSlots.length === 0 || !isSupabaseConfigured}
+                disabled={submitting || scheduleLoading || assignmentLoading || Boolean(scheduleError || assignmentError) || !checkedAssignments || !freshSchedule || freshSchedule.date !== scheduleDate || freshSchedule.refresh !== scheduleRefresh || !teacherName || !reason.trim() || !detail.trim() || !healthKind || !validScope || !isSupabaseConfigured}
                 className="w-full rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-300 disabled:cursor-not-allowed text-white font-black px-4 py-3 flex items-center justify-center gap-2 transition-colors"
               >
                 <Send className="w-4 h-4" /> {submitting ? "Mengirim Izin & Tugas..." : healthKind==='SICK' ? "Lanjutkan Pengajuan Izin" : isStaffForCorrection ? "Kirim Pengajuan Izin" : "Ajukan Izin & Buka WhatsApp"}

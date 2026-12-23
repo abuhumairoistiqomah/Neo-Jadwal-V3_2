@@ -13,6 +13,7 @@ import {isIsoDay} from './teacherDutyV319';
 export type RecordedDayStatus = 'COMPENSATORY_OFF'|'EVENT_DUTY'|'DUTY_CONFLICT'|'TEACHING_AND_LEAVE'|'TEACHING_PLANNED'|'LEAVE_RECORDED'|'REMAINS_ON_DUTY'|'NON_KBM'|'OUTSIDE_TERM'|'NO_RECORDED_ASSIGNMENT';
 export interface RecordedDutyDay {
  date:string; status:RecordedDayStatus; details:string[];
+ attendanceOnly?: boolean;
  /** Distinct active scheduled/effective teaching JP potentially assigned to this teacher. */
  scheduledTeachingPeriods:number[];
  /** Distinct JP for which the approved-leave profile records TEACHING leave, including unmatched historical periods. */
@@ -85,6 +86,8 @@ export function buildTeacherDutyLog(input:TeacherDutyLogInput):RecordedDutyDay[]
      else freeLeave.add(unit.period);
      if(unit.reason.trim())leaveReasons.add(unit.reason.trim());
    }
+   const attendanceOnly=profile.attendanceDays?.find(d=>d.date===date);
+   if(attendanceOnly)leaveReasons.add(attendanceOnly.reason);
    const block=resolveTeacherDutyBlock(duties,teacher.id,date);
    const currentDuty=assigned.filter(a=>{
       const e=activeEvents.get(a.event_id)!;
@@ -108,18 +111,18 @@ export function buildTeacherDutyLog(input:TeacherDutyLogInput):RecordedDutyDay[]
    else if(block?.kind==='EVENT_DUTY')status='EVENT_DUTY';
    else if(planned.size&&approvedTeaching.size)status='TEACHING_AND_LEAVE';
    else if(planned.size)status='TEACHING_PLANNED';
-   else if(approvedTeaching.size||freeLeave.size)status='LEAVE_RECORDED';
+   else if(approvedTeaching.size||freeLeave.size||attendanceOnly)status='LEAVE_RECORDED';
    else if(explicitDuty.some(d=>d.includes('Tetap bertugas')))status='REMAINS_ON_DUTY';
    else if(termStatus==='OUTSIDE_TERM')status='OUTSIDE_TERM';
    else if(calendarReasons.size||cancelledForTeacher.size)status='NON_KBM';
    else status='NO_RECORDED_ASSIGNMENT';
-   rows.push({date,status,details:[...calendarReasons,...leaveReasons],scheduledTeachingPeriods:sorted(teaching),approvedTeachingLeavePeriods:sorted(approvedTeaching),freeLeavePeriods:sorted(freeLeave),plannedTeachingPeriods:sorted(planned),officialDuty:explicitDuty,warnings,termStatus});
+   rows.push({date,status,...(attendanceOnly?{attendanceOnly:true}:{}),details:[...calendarReasons,...leaveReasons],scheduledTeachingPeriods:sorted(teaching),approvedTeachingLeavePeriods:sorted(approvedTeaching),freeLeavePeriods:sorted(freeLeave),plannedTeachingPeriods:sorted(planned),officialDuty:explicitDuty,warnings,termStatus});
  }
  return rows;
 }
 export const dutyLogSummary=(days:ReadonlyArray<RecordedDutyDay>)=>({
  daysWithPlannedTeaching:days.filter(d=>d.plannedTeachingPeriods.length>0).length,
- daysWithApprovedLeave:days.filter(d=>d.approvedTeachingLeavePeriods.length+d.freeLeavePeriods.length>0).length,
+ daysWithApprovedLeave:days.filter(d=>d.approvedTeachingLeavePeriods.length+d.freeLeavePeriods.length>0||d.attendanceOnly).length,
  daysWithDuty:days.filter(d=>d.officialDuty.some(x=>!/Tetap bertugas/.test(x))).length,
  compensatoryDays:days.filter(d=>d.status==='COMPENSATORY_OFF'||d.officialDuty.length>0&&d.warnings.some(w=>w.includes('Libur pengganti bertabrakan'))).length,
  daysToReview:days.filter(d=>d.warnings.some(w=>/tinjau|tabrakan|bertabrakan/.test(w))).length,

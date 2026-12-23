@@ -92,12 +92,12 @@ test("admin shell has scrollable navigation and Supabase runtime paths", () => {
   assert.doesNotMatch(app, /fetchFromAppsScript|publicGasBootstrappedRef/);
 });
 
-test("public Drive upload branch runs before any legacy Spreadsheet open in doPost", () => {
+test("public Drive upload is token-checked and Code.gs never opens the Spreadsheet", () => {
   const code = readFileSync("Code.gs", "utf8");
   const postStart = code.indexOf("function doPost(e)");
   const upload = code.indexOf('postData.action === "upload_leave_task_file"', postStart);
-  const sheetOpen = code.indexOf("const ss = getSpreadsheet();", upload);
-  assert.ok(postStart >= 0 && upload > postStart && sheetOpen > upload);
-  assert.match(code.slice(upload, sheetOpen), /ejadwal_validate_public_task_upload/);
-  assert.match(code.slice(upload, sheetOpen), /ejadwal_attach_public_leave_task_file/);
+  assert.ok(postStart >= 0 && upload > postStart);
+  assert.match(code.slice(upload), /ejadwal_validate_public_task_upload/);
+  assert.match(code.slice(upload), /ejadwal_attach_public_leave_task_file/);
+  assert.doesNotMatch(code, /SpreadsheetApp|getSpreadsheet\(/);
 });
