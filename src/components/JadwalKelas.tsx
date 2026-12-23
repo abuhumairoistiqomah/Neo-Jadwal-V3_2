@@ -1,5 +1,5 @@
 import { ScheduleDayFocus, ScheduleScrollHint, type ScheduleFocus } from "./ui/ScheduleDayFocus";
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useLayoutEffect } from "react";
 import { isGrade1Or2 } from "../domain/class";
 import { Teacher, ScheduleItem, LogIzinItem, MasterRuanganItem, KalenderAkademikItem, JadwalInsidentalItem, getRoomDisplayName, normalizeDay, isSameDay } from "../types";
 import { ArrowLeft, AlertCircle, Search, Users, Download, Loader2, X, Clock, User, Calendar, GraduationCap, Pencil, ChevronLeft, ChevronRight } from "lucide-react";
@@ -38,6 +38,8 @@ interface JadwalKelasProps {
   isAdmin?: boolean;
   onUpdateSchedules?: (data: ScheduleItem[]) => void;
   onEditSchedule?: (items: ScheduleItem[], options?: { initialDate?: string; datedOnly?: boolean }) => void;
+  /** Tells the app which (earliest) date is on screen, so older data can be loaded. */
+  onShowDate?: (date: string) => void;
 }
 
 
@@ -195,6 +197,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
   isAdmin = false,
   onUpdateSchedules,
   onEditSchedule,
+  onShowDate,
 }) => {
   const {t,language} = useLanguage();
   const [selectedClass, setSelectedClass] = useState<string>("");
@@ -356,6 +359,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
     [referenceSchoolDay, weekOffset],
   );
   const effectiveWeekReference = schoolWeekDates[0].dateStr;
+  useLayoutEffect(() => { onShowDate?.(effectiveWeekReference); }, [effectiveWeekReference, onShowDate]);
   const selectedTemporary=temporaryClasses.find(c=>c.display_name===selectedClass);
   // Get all unique classes from schedule
   const uniqueClasses = useMemo(() => {

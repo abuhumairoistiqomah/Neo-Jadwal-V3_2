@@ -1,5 +1,5 @@
 import { ScheduleDayFocus, ScheduleScrollHint, type ScheduleFocus } from "./ui/ScheduleDayFocus";
-import React, { useMemo, useState } from "react";
+import React, { useLayoutEffect, useMemo, useState } from "react";
 import type { JadwalInsidentalItem, KalenderAkademikItem, LogIzinItem } from "../domain/models";
 import { buildTeacherWeeklyView, teacherWeekDays, type TeacherWeekRow, type TeacherWeeklyMode } from "../domain/schedule/teacherWeeklyView";
 import { getSchoolTodayISO } from "../domain/date";
@@ -28,6 +28,8 @@ interface JadwalLengkapProps {
   onBack: () => void;
   isAdmin?: boolean;
   onEditSchedule?: (items:ScheduleItem[], options:{initialDate?:string;datedOnly?:boolean})=>void;
+  /** Tells the app which (earliest) date is on screen, so older data can be loaded. */
+  onShowDate?: (date: string) => void;
 }
 
 
@@ -42,7 +44,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
   selectedTeacher,
   setSelectedTeacher,
   onBack,
-  isAdmin=false, onEditSchedule,
+  isAdmin=false, onEditSchedule, onShowDate,
 }) => {
   const {t,language} = useLanguage();
   const [searchQuery, setSearchQuery] = useState("");
@@ -50,6 +52,7 @@ export const JadwalLengkap: React.FC<JadwalLengkapProps> = ({
   const [weekOffset, setWeekOffset] = useState(0);
   const [dayFocus,setDayFocus] = useState<ScheduleFocus>("all");
   const weekDays = useMemo(() => teacherWeekDays(schoolToday, weekOffset), [schoolToday, weekOffset]);
+  useLayoutEffect(() => { onShowDate?.(weekDays[0].dateStr); }, [weekDays, onShowDate]);
   const focusDates = useMemo(() => Object.fromEntries(weekDays.map(day=>[day.name,day.dateStr])),[weekDays]);
   const weekRange = displaySchoolWeekRange(weekDays[0].dateStr, weekDays[4].dateStr, language);
   const [isDownloadingTeacherPng, setIsDownloadingTeacherPng] = useState(false);

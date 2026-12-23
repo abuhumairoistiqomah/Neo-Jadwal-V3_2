@@ -63,14 +63,14 @@ test('versioned public snapshot reads sanitized envelope in one request, no extr
   const {calls,get}=client([{data:{version:v,snapshot:full},error:null}]);
   const result=await new SupabasePublicScheduleRepository(get).loadVersionedPublicState({force:true});
   assert.deepEqual(result?.version,v);assert.deepEqual(result?.snapshot.teachers,[]);
-  assert.deepEqual(calls,['ejadwal_public_schedule_versioned_snapshot_v1']);
+  assert.deepEqual(calls,['ejadwal_public_schedule_versioned_snapshot_v2']);
 });
 test('missing public wrapper is distinguished from timeout or malformed snapshot; no stale fallback',async()=>{
   const {get,calls}=client([{data:null,error:{code:'PGRST202',message:'missing'}},{data:full,error:null}]);
   const repo=new SupabasePublicScheduleRepository(get);
   assert.equal(await repo.loadVersionedPublicState({force:true}),null);
   assert.deepEqual((await repo.loadPublicState({force:true})).snapshot.teachers,[]);
-  assert.deepEqual(calls,['ejadwal_public_schedule_versioned_snapshot_v1','ejadwal_public_schedule_scope_v5']);
+  assert.deepEqual(calls,['ejadwal_public_schedule_versioned_snapshot_v2','ejadwal_public_schedule_scope_v5']);
   const bad=client([{data:null,error:{code:'57014',message:'timeout'}},{data:{version:v,snapshot:{}},error:null},{data:{version:null,snapshot:full},error:null}]);
   const r=new SupabasePublicScheduleRepository(bad.get);
   await assert.rejects(r.loadVersionedPublicState({force:true}),/timeout/);
@@ -89,7 +89,7 @@ test('App keeps manual full refresh, role guard, visible-only polling, request g
   const app=readFileSync('src/App.tsx','utf8');
   assert.match(app,/reusableVersionedMaster<StableScheduleRows>/);
   assert.match(app,/context\.roles\.some/);
-  assert.match(app,/loadVersionedPublicState\(\{ force \}\)/);
+  assert.match(app,/loadVersionedPublicState\(\{ force, from \}\)/);
   assert.match(app,/document\.visibilityState !== "visible"/);
   assert.match(app,/requestId !== snapshotRequestRef\.current/);
   assert.match(app,/if \(!background\) \{ setVersionNotice\(false\); setSnapshotLoading\(true\); \}/);

@@ -42,12 +42,13 @@ export class SupabasePublicScheduleRepository implements ScheduleReadRepository 
       measureRead("public:snapshot", () => this.fetchPublicState()), options.force);
   }
 
-  // Full shell only: version and sanitized V5 snapshot are returned together.
+  // Version and sanitized V5 snapshot are returned together. `from` leaves out older
+  // dated rows; without it every date is returned.
   // A missing wrapper alone allows the caller to use the existing live V5/V4 path.
-  loadVersionedPublicState(options: { force?: boolean } = {}): Promise<VersionedPublicState | null> {
-    return versionedPublicFlight(`${getSchoolTodayISO()}:versioned-shell`, () =>
+  loadVersionedPublicState(options: { force?: boolean; from?: string } = {}): Promise<VersionedPublicState | null> {
+    return versionedPublicFlight(`${getSchoolTodayISO()}:versioned-shell:${options.from ?? "all"}`, () =>
       measureRead("public:versioned-snapshot", async () => {
-        const { data, error } = await this.getClient().rpc("ejadwal_public_schedule_versioned_snapshot_v1");
+        const { data, error } = await this.getClient().rpc("ejadwal_public_schedule_versioned_snapshot_v2", { p_from: options.from ?? null });
         if (error?.code === "PGRST202") return null;
         if (error) throw new Error(`Gagal memuat jadwal publik Supabase: ${error.message}`);
         if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Respons jadwal publik Supabase tidak valid.");

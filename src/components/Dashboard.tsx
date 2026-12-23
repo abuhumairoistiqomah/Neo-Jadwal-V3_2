@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useLayoutEffect, useMemo } from "react";
 import { useDailyCalendarNotice } from "../hooks/useDailyCalendarNotice";
 import { TeacherDayOverview } from "./WorkspaceOverview";
 import type { WorkspaceLesson } from "../domain/schedule/workspaceOverview";
@@ -28,6 +28,7 @@ import {
   History, BarChart2, User, ChevronRight, X, Table, ChevronDown, Bell, Eye, EyeOff, AlertTriangle, ClipboardCheck, Pencil 
 } from "lucide-react";
 import { getSchoolTodayISO, getSchoolWeekDateStrings } from "../domain/date";
+import { olderHistoryStart } from "../domain/schedule/publicHistory";
 import { EducationReminder } from "./EducationReminder";
 import { buildTaskRequestWhatsappMessage, findTeacherByName, whatsappDigits } from "../domain/whatsappTemplates";
 
@@ -65,6 +66,10 @@ interface DashboardProps {
   missingTaskCount?: number;
   onEditSchedule?: (items: ScheduleItem[], options?: { initialDate?: string; datedOnly?: boolean }) => void;
   setPage: (page: ActivePage) => void;
+  /** Tells the app which (earliest) date is on screen, so older data can be loaded. */
+  onShowDate?: (date: string) => void;
+  /** Oldest loaded date; null when every date is loaded. */
+  loadedFrom?: string | null;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -84,6 +89,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   missingTaskCount,
   onEditSchedule,
   setPage,
+  onShowDate,
+  loadedFrom = null,
 }) => {
   const {t, language}=useLanguage();
   const [mqTransfers, setMqTransfers] = useState<MqTransferRecord[]>([]);
@@ -110,6 +117,20 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
 
   const [selectedDate, setSelectedDate] = useState<string>(() => schoolToday);
+  useLayoutEffect(() => { onShowDate?.(selectedDate); }, [selectedDate, onShowDate]);
+  // Loading an older date hides the page, so wait until the visitor has stopped typing.
+  // A year before 2000 is still half-typed: keep showing the previous date.
+  const [typedDate, setTypedDate] = useState<string | null>(null);
+  const chooseDate = (date: string) => {
+    const wait = loadedFrom !== null && (date < "2000-01-01" || olderHistoryStart(date, loadedFrom) !== null);
+    setTypedDate(wait ? date : null);
+    if (!wait) setSelectedDate(date);
+  };
+  useEffect(() => {
+    if (!typedDate || typedDate < "2000-01-01") return;
+    const timer = window.setTimeout(() => { setSelectedDate(typedDate); setTypedDate(null); }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [typedDate]);
   // Compute all unique classes from schedules
   const classesList = useMemo(() => {
     const unique = new Set<string>();
@@ -189,7 +210,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const handleDaySelect = (dayName: "Senin" | "Selasa" | "Rabu" | "Kamis" | "Jumat") => {
     const target = getSchoolWeekDateStrings(schoolToday).find(day => day.dayName === dayName);
     if (!target) return;
-    setSelectedDate(target.dateStr);
+    chooseDate(target.dateStr);
     setSelectedDay(dayName);
   };
 
@@ -1137,8 +1158,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <input
                       id="dashboard-date-picker"
                       type="date"
-                      value={selectedDate}
-                      onChange={(e) => { if (e.target.value) setSelectedDate(e.target.value); }}
+                      value={typedDate ?? selectedDate}
+                      onChange={(e) => { if (e.target.value) chooseDate(e.target.value); }}
                       className="bg-transparent text-xs font-bold text-slate-800 outline-none cursor-pointer"
                     />
                   </div>
@@ -1687,8 +1708,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
                     <span className="font-bold text-slate-600"><T>{"Tanggal:"}</T></span>
                     <input
                       type="date"
-                      value={selectedDate}
-                      onChange={(e) => { if (e.target.value) setSelectedDate(e.target.value); }}
+                      value={typedDate ?? selectedDate}
+                      onChange={(e) => { if (e.target.value) chooseDate(e.target.value); }}
                       className="bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
                     />
                   </div>

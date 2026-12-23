@@ -2,7 +2,7 @@ import { isDatedImportReason, resolveIncidentalRoom } from "../domain/schedule/e
 import { ScheduleDayFocus, ScheduleScrollHint, type ScheduleFocus } from "./ui/ScheduleDayFocus";
 import { getSchoolTodayISO } from "../domain/date";
 import { datedInstructionOverridesCalendar } from "../domain/schedule/calendarPriority";
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useLayoutEffect } from "react";
 import { buildRoomWeekDays } from "../domain/roomWeek";
 import { classifyRoomOccupancy } from "../domain/roomOccupancy";
 import { WeeklyRoomEditor } from "./WeeklyRoomEditor";
@@ -50,6 +50,8 @@ interface JadwalRuanganProps {
   kalenderAkademik?: KalenderAkademikItem[];
   onBack: () => void;
   onChanged?: () => Promise<void> | void;
+  /** Tells the app which (earliest) date is on screen, so older data can be loaded. */
+  onShowDate?: (date: string) => void;
 }
 
 
@@ -60,6 +62,7 @@ export function JadwalRuangan({
   kalenderAkademik = [],
   onBack,
   onChanged = () => {},
+  onShowDate,
 }: JadwalRuanganProps) {
   const {t} = useLanguage();
   const [canEditRooms, setCanEditRooms] = useState(false);
@@ -173,6 +176,7 @@ export function JadwalRuangan({
 
   // --- CALCULATE WEEK DAYS (Senin–Jumat) ---
   const weekDays = useMemo(() => buildRoomWeekDays(new Date(), weekOffset), [weekOffset]);
+  useLayoutEffect(() => { onShowDate?.(weekDays[0].dateStr); }, [weekDays, onShowDate]);
   const focusToday = getSchoolTodayISO();
   const focusDates = useMemo(() => Object.fromEntries(weekDays.map(day=>[day.name,day.dateStr])),[weekDays]);
 

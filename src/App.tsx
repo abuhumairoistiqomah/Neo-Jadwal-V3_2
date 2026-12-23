@@ -33,6 +33,7 @@ import { reusableVersionedMaster, snapshotVersionChanged, canAutoRefreshVersion,
 import { SupabaseScheduleVersionRepository } from "./infrastructure/repositories/supabaseScheduleVersionRepository";
 import { SupabaseScheduleRepository, type StableScheduleRows } from "./infrastructure/repositories/supabaseScheduleRepository";
 import { SupabasePublicScheduleRepository } from "./infrastructure/repositories/supabasePublicScheduleRepository";
+import { olderHistoryStart, recentHistoryStart } from "./domain/schedule/publicHistory";
 import { SupabaseSubstituteConstraintRepository } from "./infrastructure/repositories/supabaseSubstituteConstraintRepository";
 import { SupabaseInvalWriteRepository } from "./infrastructure/repositories/supabaseInvalWriteRepository";
 import { buildInvalWriteBundle, type InvalWriteMetadata } from "./domain/inval/invalWrite";
@@ -244,6 +245,17 @@ export default function App() {
   const [snapshotLoading, setSnapshotLoading] = useState(true);
   const [snapshotLoaded, setSnapshotLoaded] = useState(false);
   const [snapshotError, setSnapshotError] = useState("");
+  // Visitors open with recent and upcoming dates; older dates load when a page shows them.
+  const [loadedFrom, setLoadedFrom] = useState<string | null>(null); // null: every date is loaded
+  const [historyFrom, setHistoryFrom] = useState<string | null>(null); // oldest date asked for so far
+  const historyFromRef = useRef(historyFrom); historyFromRef.current = historyFrom;
+  const historyLoading = historyFrom !== null && loadedFrom !== null && historyFrom < loadedFrom;
+  const showScheduleDate = React.useCallback((date: string) => {
+    const start = olderHistoryStart(date, loadedFrom);
+    if (start) setHistoryFrom(start);
+  }, [loadedFrom]);
+  // Also runs when a load ends: an even older date may have been asked for in the meantime.
+  useEffect(() => { if (historyLoading) void refreshPublicSupabase(false, true); }, [historyLoading, loadedFrom]);
 
   // Legacy Apps Script URL retained ONLY for optional Google Drive task bridge
   const [apiUrl] = useState<string>(() => {
@@ -280,8 +292,9 @@ export default function App() {
     });
   };
 
-  const applySupabaseSnapshot = (snapshot: Awaited<ReturnType<SupabaseScheduleRepository["loadSnapshot"]>>) => {
+  const applySupabaseSnapshot = (snapshot: Awaited<ReturnType<SupabaseScheduleRepository["loadSnapshot"]>>, from: string | null = null) => {
     setSnapshotLoaded(true);
+    setLoadedFrom(from);
     setTeachers(snapshot.teachers);
     setSchedules(snapshot.schedules);
     setLogs(snapshot.logs);
@@ -296,6 +309,8 @@ export default function App() {
     snapshotVersionRef.current = null;
     setVersionNotice(false);
     setSnapshotLoaded(false);
+    setLoadedFrom(null);
+    setHistoryFrom(null);
     setTeachers([]);
     setSchedules([]);
     setLogs([]);
@@ -313,7 +328,8 @@ export default function App() {
     setSnapshotError("");
     try {
       const publicRepo = new SupabasePublicScheduleRepository();
-      const versioned = await publicRepo.loadVersionedPublicState({ force });
+      const from = historyFromRef.current ?? recentHistoryStart(getSchoolTodayISO());
+      const versioned = await publicRepo.loadVersionedPublicState({ force, from });
       if (requestId !== snapshotRequestRef.current) return;
       const { snapshot, constraints } = versioned ?? await publicRepo.loadPublicState({ force });
       const version = versioned?.version ?? null;
@@ -321,7 +337,7 @@ export default function App() {
       snapshotVersionRef.current = version ? { scope: "public", version } : null;
       lastVersionCheckAt.current = Date.now();
       setVersionNotice(false);
-      applySupabaseSnapshot(snapshot);
+      applySupabaseSnapshot(snapshot, versioned ? from : null);
       setSubstituteConstraints(constraints);
     } catch (error) {
       if (requestId !== snapshotRequestRef.current) return;
@@ -1042,9 +1058,11 @@ export default function App() {
             )}
             {needsRegular && contextReady && authReady && (snapshotLoading || (!snapshotLoaded&&!snapshotError)) && <p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm">Memuat jadwal terkini dari Supabase…</p>}
             
+            {needsRegular && historyLoading && <p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm"><T>{"Memuat jadwal tanggal lama…"}</T></p>}
             {/* Never render a stale/empty schedule as if it were the live school timetable. */}
             {needsRegular && contextReady && authReady && snapshotLoaded && !snapshotLoading && !snapshotError && (<Suspense fallback={<p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm"><T>{"Memuat halaman…"}</T></p>}>
-            {/* Dynamic Page Routing */}
+            {/* Dynamic Page Routing. Hidden, not unmounted, while an older date loads: keeps the chosen week. */}
+            <div className={historyLoading ? "hidden" : "space-y-5"}>
             {activePage === "dashboard" && isAdmin && (
               <div className="neo-workspace-switch" role="group" aria-label={t("Pilih ruang kerja")}>
                 <button type="button" aria-pressed={staffWorkspace === "management"} onClick={() => setStaffWorkspace("management")}><BarChart3 size={17} aria-hidden="true"/><T>{"Manajemen"}</T></button>
@@ -1070,6 +1088,8 @@ export default function App() {
                 selectedTeacher={selectedTeacher}
                 setSelectedTeacher={setSelectedTeacher}
                 isAdmin={isAdmin}
+                loadedFrom={loadedFrom}
+                onShowDate={showScheduleDate}
                 onEditSchedule={(items, options) => setScheduleEditorState({ items, initialDate: options?.initialDate, datedOnly: options?.datedOnly })}
                 setPage={setActivePage}
               />
@@ -1181,6 +1201,7 @@ export default function App() {
 
             {activePage === "jadwal-lengkap" && (
               <JadwalLengkap 
+                onShowDate={showScheduleDate}
                 isAdmin={isAdmin}
                 onEditSchedule={(items, options) => setScheduleEditorState({ items, ...options })}
                 teachers={teachers}
@@ -1198,6 +1219,7 @@ export default function App() {
 
             {activePage === "jadwal-kelas" && (
               <JadwalKelas 
+                onShowDate={showScheduleDate}
                 temporaryClasses={temporaryClasses}
                 teachers={teachers}
                 schedules={schedules}
@@ -1214,6 +1236,7 @@ export default function App() {
 
             {activePage === "jadwal-ruangan" && (
               <JadwalRuangan 
+                onShowDate={showScheduleDate}
                 schedules={schedules}
                 jadwalInsidental={jadwalInsidental}
                 masterRuangan={masterRuangan}
@@ -1468,6 +1491,7 @@ export default function App() {
                 <AdminOnlyFallback onBack={() => setActivePage("dashboard")} />
               )
             )}
+            </div>
             </Suspense>)}
 
           </div>
