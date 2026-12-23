@@ -43,6 +43,11 @@ interface JadwalKelasProps {
 }
 
 
+// The chosen class stays on this device until another class is chosen, like the teacher search.
+const SELECTED_CLASS_KEY = "jadwal_kelas_selected_class";
+const readSelectedClass = (): string => { try { return localStorage.getItem(SELECTED_CLASS_KEY) || ""; } catch { return ""; } };
+const saveSelectedClass = (name: string) => { try { localStorage.setItem(SELECTED_CLASS_KEY, name); } catch { /* storage may be disabled */ } };
+
 // Helper to check class type
 export const getClassType = (className: string): "Ikhwan" | "Akhwat" | "Normal" => {
   if (!className) return "Normal";
@@ -200,8 +205,9 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
   onShowDate,
 }) => {
   const {t,language} = useLanguage();
-  const [selectedClass, setSelectedClass] = useState<string>("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedClass, setSelectedClass] = useState<string>(readSelectedClass);
+  const [searchQuery, setSearchQuery] = useState(readSelectedClass);
+  const chooseClass = (name: string) => { setSelectedClass(name); setSearchQuery(name); saveSelectedClass(name); };
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [parentExportDate,setParentExportDate] = useState("all");
@@ -359,6 +365,11 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
     [referenceSchoolDay, weekOffset],
   );
   const effectiveWeekReference = schoolWeekDates[0].dateStr;
+  // Phones open on today (Monday when the weekend already shows next week). The person's later choice is kept.
+  useLayoutEffect(() => {
+    const today = schoolToday || getSchoolTodayISO();
+    setDayFocus((schoolWeekDates.find((day) => day.dateStr === today) ?? schoolWeekDates[0]).name as ScheduleFocus);
+  }, []);
   useLayoutEffect(() => { onShowDate?.(effectiveWeekReference); }, [effectiveWeekReference, onShowDate]);
   const selectedTemporary=temporaryClasses.find(c=>c.display_name===selectedClass);
   // Get all unique classes from schedule
@@ -367,7 +378,8 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
     const visible = scheduleViewMode === "MASTER" ? [] : visibleTemporaryClasses(temporaryClasses,schoolWeekDates.map(d=>d.dateStr)).filter(c=>weekOffset!==0||showPastTemporary||c.active_until>=referenceSchoolDay).map(c=>c.display_name);
     return orderClassScheduleOptions(classes, visible);
   }, [schedules,temporaryClasses,schoolWeekDates,scheduleViewMode,weekOffset,showPastTemporary,referenceSchoolDay]);
-  useEffect(()=>{if(selectedClass&&!uniqueClasses.includes(selectedClass)){setSelectedClass("");setSearchQuery("");}},[selectedClass,uniqueClasses]);
+  // An empty list means the schedule is still loading, so keep the remembered class.
+  useEffect(()=>{if(selectedClass&&uniqueClasses.length>0&&!uniqueClasses.includes(selectedClass)){setSelectedClass("");setSearchQuery("");}},[selectedClass,uniqueClasses]);
 
   // Filter classes based on query
   const filteredClasses = useMemo(() => {
@@ -689,10 +701,24 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
     }
   };
 
+  const colorLegend = (
+    <>
+      <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-blue-50 border border-blue-200"></span>Normal</span>
+      <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-emerald-50 border border-emerald-200"></span><T>{"Kelas Gabung"}</T></span>
+      <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-violet-50 border border-violet-200"></span><T>{"Kelas Bergantian"}</T></span>
+      <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-red-50 border border-red-200"></span>Bentrok</span>
+      <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-yellow-50 border border-yellow-300"></span>Guru Badal (minggu berjalan)</span>
+      {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-orange-50 border border-orange-300"></span><T>{"Jadwal Insidental"}</T></span>}
+      {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-purple-100 border border-purple-300"></span>Kegiatan / Ujian</span>}
+      {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-pink-100 border border-pink-300"></span>Libur / Pulang Cepat</span>}
+      <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-200"></span>Istirahat / Ishoma</span>
+    </>
+  );
+
   return (
-    <div className="neo-schedule-page space-y-5">
+    <div className="neo-schedule-page neo-class-page space-y-5">
       {/* Navigation Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="hidden md:flex md:items-center justify-between gap-4">
         <button
           id="back-to-dashboard-btn"
           onClick={onBack}
@@ -710,8 +736,8 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
       {/* Main Section */}
       <div className="neo-schedule-surface bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
         {/* Selector & Search Header */}
-        <div className="mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 border-b border-slate-100">
-          <div>
+        <div className="mb-3 md:mb-6 flex flex-col md:flex-row md:items-center justify-between gap-4 md:pb-6 md:border-b border-slate-100">
+          <div className="max-md:sr-only">
             <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
               <Users className="w-5 h-5 text-blue-600" />
               <T>{"Jadwal Lengkap per Kelas"}</T>
@@ -721,16 +747,15 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch gap-2.5 w-full md:w-auto">
+          <div className="flex flex-row items-stretch gap-2.5 w-full md:w-auto">
             {/* Dropdown Selector (Requirement 3) */}
-            <div className="w-full sm:w-48">
+            <div className="flex-1 min-w-0 md:flex-none md:w-48">
               <select
                 id="kelas-select-dropdown"
+                aria-label={t("Pilih Kelas")}
                 value={selectedClass}
                 onChange={(e) => {
-                  const val = e.target.value;
-                  setSelectedClass(val);
-                  setSearchQuery(val);
+                  chooseClass(e.target.value);
                 }}
                 className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:bg-white focus:border-blue-500 focus:outline-none transition-all cursor-pointer font-bold text-slate-700"
               >
@@ -742,7 +767,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
             </div>
 
             {/* Existing Search bar with dynamic matching */}
-            <div className="relative w-full sm:w-60">
+            <div className="relative flex-1 min-w-0 md:flex-none md:w-60">
               <div className="relative">
                 <input
                   id="kelas-search-input"
@@ -767,8 +792,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
                         key={c}
                         id={`kelas-suggest-${c.replace(/\s+/g, '-').toLowerCase()}`}
                         onClick={() => {
-                          setSelectedClass(c);
-                          setSearchQuery(c);
+                          chooseClass(c);
                           setShowSuggestions(false);
                         }}
                         className="w-full text-left px-4 py-2.5 text-xs hover:bg-blue-50 text-slate-700 font-bold"
@@ -782,8 +806,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
                         key={c}
                         id={`kelas-suggest-${c.replace(/\s+/g, '-').toLowerCase()}`}
                         onClick={() => {
-                          setSelectedClass(c);
-                          setSearchQuery(c);
+                          chooseClass(c);
                           setShowSuggestions(false);
                         }}
                         className="w-full text-left px-4 py-2.5 text-xs hover:bg-blue-50 text-slate-700 font-bold"
@@ -829,10 +852,10 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
                 <button type="button" onClick={() => setWeekOffset((value) => value - 1)} className="rounded-xl border border-slate-200 bg-white p-2" aria-label="Minggu sebelumnya" title="Minggu sebelumnya"><ChevronLeft className="h-5 w-5" /></button>
                 <span className="text-sm font-black text-slate-800" aria-live="polite">{weekRangeLabel}</span>
                 <button type="button" onClick={() => setWeekOffset((value) => value + 1)} className="rounded-xl border border-slate-200 bg-white p-2" aria-label="Minggu berikutnya" title="Minggu berikutnya"><ChevronRight className="h-5 w-5" /></button>
-                <button type="button" onClick={() => setWeekOffset(0)} className="text-xs font-bold text-blue-700 hover:underline"><T>{"Minggu default"}</T></button>
-                <span className="text-xs text-slate-500"><T>{"Sabtu/Minggu otomatis menampilkan minggu depan • Zona Jakarta"}</T></span>
+                <button type="button" onClick={() => setWeekOffset(0)} className={`text-xs font-bold text-blue-700 hover:underline ${weekOffset === 0 ? "max-md:hidden" : ""}`}><T>{"Minggu default"}</T></button>
+                <span className="hidden md:inline text-xs text-slate-500"><T>{"Sabtu/Minggu otomatis menampilkan minggu depan • Zona Jakarta"}</T></span>
               </div>
-              <p className="text-xs text-slate-500">{scheduleViewMode === "MASTER" ? "Jadwal master mingguan tanpa perubahan bertanggal." : `Jadwal efektif ${weekRangeLabel}, termasuk insidental, badal, dan kalender akademik.`}</p>
+              <p className="hidden md:block text-xs text-slate-500">{scheduleViewMode === "MASTER" ? "Jadwal master mingguan tanpa perubahan bertanggal." : `Jadwal efektif ${weekRangeLabel}, termasuk insidental, badal, dan kalender akademik.`}</p>
             </div>
 
             {/* Operational export is available in staff mode only on this page. */}
@@ -859,7 +882,78 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
 
             <ScheduleScrollHint/>
             <ScheduleDayFocus value={dayFocus} onChange={setDayFocus} dates={scheduleViewMode === "THIS_WEEK" ? weekDateByDay : undefined} today={schoolToday}/>
-            {/* CAPTURE PORTION (TIMETABLE WRAPPER) */}
+            {/* PHONE: one compact line per lesson. Kept outside the capture area, so downloads never depend on it. */}
+            <div className="neo-schedule-days neo-class-days md:hidden space-y-4" data-export-ignore="true">
+              {HARI_LIST.filter(hari=>dayFocus==="all"||hari===dayFocus).map(hari => {
+                const isFriday = hari === "Jumat";
+                const isToday = scheduleViewMode === "THIS_WEEK" && weekDateByDay[hari] === schoolToday;
+                return (
+                  <section key={hari} aria-label={t(hari)} className="border border-slate-200 rounded-xl overflow-hidden bg-white">
+                    <div className="neo-day-header px-3 py-2 flex justify-between items-center" data-neo-today={isToday ? "true" : undefined}>
+                      <h3 className="font-bold text-slate-800">{t(hari)}{isToday && <span className="font-medium"> · <T>{"Hari ini"}</T></span>}</h3>
+                      {scheduleViewMode === "THIS_WEEK" && weekDateByDay[hari] && <span className="text-xs text-slate-600">{weekDateByDay[hari].split("-").reverse().join("/")}</span>}
+                    </div>
+                    <div className="divide-y divide-slate-200">
+                      {(isFriday ? fridayColumns : columns).map((col, idx) => {
+                        const isLesson = col.type === "jp" && col.jpNumber !== undefined;
+                        const lateFriday = col.type === "ishoma" || (isLesson && col.jpNumber! >= 4);
+                        const goesHome = isFriday && !isGrade12Class && (lateFriday || (isG12Class && col.label === "Al-Kahfi"));
+                        const cellData = isLesson && !goesHome ? getClassCellData(hari, col.jpNumber!) : null;
+
+                        if (!isLesson || !cellData) {
+                          return (
+                            <div key={`mob-cell-${idx}`} className="neo-class-row neo-class-row-quiet">
+                              <span className="neo-class-time">{col.timeRange}</span>
+                              <span className="flex-1">{isLesson ? `Jam ${col.jpNumber}` : col.label}</span>
+                              {goesHome ? <span><T>{"Pulang"}</T></span> : isLesson && <span>Kosong {isAdmin && onEditSchedule && scheduleViewMode === "THIS_WEEK" && <button className="ml-1 min-h-9 font-bold text-blue-700" onClick={()=>openEmptySlot(hari,col.jpNumber!,col.timeRange)}>+ Isi</button>}</span>}
+                            </div>
+                          );
+                        }
+
+                        const { items, editItems, displayMapel, displayMapelFull, incidentalDescription, teacherDisplay, visual, date, editable } = cellData;
+                        const time = classCellTime(items, col.timeRange);
+                        const [start, end] = time.split(" - ");
+                        return (
+                          <div key={`mob-cell-${idx}`} className={`neo-class-row ${visual.mobile}`}>
+                            <button type="button" className="neo-class-lesson" title={`${visual.legend} • Klik untuk detail pelajaran & pengampu`}
+                              onClick={() => setSelectedDetail({ hari, jam: col.jpNumber!, waktu: time, items })}>
+                              <span className="neo-class-time"><b>{start}</b>{end && <span>{end}</span>}</span>
+                              <span className="flex-1 min-w-0">
+                                <span className="block text-[15px] leading-snug font-bold text-slate-800" title={displayMapelFull}>{displayMapel}</span>
+                                {incidentalDescription && <span className="block text-xs break-words">{incidentalDescription}</span>}
+                                <span className={`block text-[13px] font-semibold break-words ${visual.teacherText}`}>{teacherDisplay.prefix}{teacherDisplay.text || "Tanpa Guru"}</span>
+                              </span>
+                              <span className="flex flex-col items-end gap-1 text-xs">
+                                <span className="text-slate-600">Jam {col.jpNumber}</span>
+                                {visual.label && <span className={`rounded border bg-white px-1.5 font-bold ${visual.periodBadge}`}>{visual.label}</span>}
+                              </span>
+                            </button>
+                            {isAdmin && onEditSchedule && editable && (
+                              <button
+                                type="button"
+                                onClick={() => onEditSchedule(editItems, { initialDate: date, datedOnly: editItems.some(item => "source" in item && item.source !== "MASTER") })}
+                                className="self-center mr-2 rounded-lg border border-blue-200 bg-white p-2.5 text-blue-700"
+                                aria-label={`Edit ${displayMapel}`}
+                                title="Quick Edit — permanen atau insidental"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+              <details className="rounded-xl border border-slate-200 px-3 text-sm text-slate-600">
+                <summary className="cursor-pointer py-3 font-semibold">Arti warna</summary>
+                <div className="flex flex-wrap gap-x-4 gap-y-2 pb-3 text-xs font-semibold">{colorLegend}</div>
+              </details>
+            </div>
+
+            {/* CAPTURE PORTION (TIMETABLE WRAPPER). Staff keep it visible on phones: their PNG download copies it. */}
+            <div className={isAdmin ? undefined : "hidden md:block"}>
             <div 
               id="timetable-capture-area" 
               className="neo-class-capture p-8 border border-slate-100 rounded-2xl bg-white space-y-6 shadow-xs"
@@ -909,15 +1003,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
 
               {/* Legend */}
               <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-bold text-slate-500 p-3.5 border border-slate-100 rounded-xl bg-slate-50/50">
-                <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-blue-50 border border-blue-200"></span>Normal</span>
-                <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-emerald-50 border border-emerald-200"></span><T>{"Kelas Gabung"}</T></span>
-                <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-violet-50 border border-violet-200"></span><T>{"Kelas Bergantian"}</T></span>
-                <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-red-50 border border-red-200"></span>Bentrok</span>
-                <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-yellow-50 border border-yellow-300"></span>Guru Badal (minggu berjalan)</span>
-                {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-orange-50 border border-orange-300"></span><T>{"Jadwal Insidental"}</T></span>}
-                {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-purple-100 border border-purple-300"></span>Kegiatan / Ujian</span>}
-                {scheduleViewMode === "THIS_WEEK" && <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-pink-100 border border-pink-300"></span>Libur / Pulang Cepat</span>}
-                <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded bg-slate-100 border border-slate-200"></span>Istirahat / Ishoma</span>
+                {colorLegend}
               </div>
 
               {/* DESKTOP 2D GRID TABLE WITH DYNAMIC CHRONOLOGICAL COLUMNS */}
@@ -1162,139 +1248,7 @@ export const JadwalKelas: React.FC<JadwalKelasProps> = ({
                   </tbody>
                 </table>
               </div>
-
-              {/* MOBILE LAYOUT WITH CHRONOLOGICAL CARDS */}
-              <div className="neo-schedule-days block md:hidden space-y-4" data-export-ignore="true">
-                {HARI_LIST.filter(hari=>dayFocus==="all"||hari===dayFocus).map(hari => {
-                  return (
-                    <div key={hari} className="border border-slate-200 rounded-xl overflow-hidden shadow-2xs bg-white">
-                      <div className="neo-day-header bg-slate-50 px-4 py-3 border-b border-slate-200 flex justify-between items-center" data-neo-today={scheduleViewMode === "THIS_WEEK" && weekDateByDay[hari] === schoolToday ? "true" : undefined}>
-                        <div>
-                          <span className="font-bold text-slate-800">{t(hari)}</span>
-                          {scheduleViewMode === "THIS_WEEK" && weekDateByDay[hari] && <div className="text-[9px] font-bold text-slate-400">{weekDateByDay[hari].split("-").reverse().join("/")}</div>}
-                        </div>
-                        <span className="text-xs text-blue-600 bg-blue-50 font-black px-2.5 py-0.5 rounded-full">
-                          {scheduleViewMode === "MASTER" ? "Jadwal Normal" : "Jadwal Insidental"}
-                        </span>
-                      </div>
-
-                      <div className="p-4 space-y-3 bg-white">
-                        {(() => {
-                          const isFriday = hari === "Jumat";
-                          const currentCols = isFriday ? fridayColumns : columns;
-                          return currentCols.map((col, idx) => {
-                            let showAsPulang = false;
-                            if (isFriday) {
-                              if (isG12Class) {
-                                if (col.label === "Al-Kahfi" || col.type === "ishoma" || (col.type === "jp" && col.jpNumber !== undefined && col.jpNumber >= 4)) {
-                                  showAsPulang = true;
-                                }
-                              }
-                              if (!isG12Class && !isGrade12Class) {
-                                if (col.type === "ishoma" || (col.type === "jp" && col.jpNumber !== undefined && col.jpNumber >= 4)) {
-                                  showAsPulang = true;
-                                }
-                              }
-                            }
-
-                            if (showAsPulang) {
-                              return (
-                                <div 
-                                  key={`mob-cell-${idx}`}
-                                  className="p-2.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/30 text-slate-400 text-xs italic flex justify-between"
-                                >
-                                  <span className="font-medium text-slate-400">
-                                    {col.type === "jp" ? `Jam ${col.jpNumber}` : col.label} ({col.timeRange})
-                                  </span>
-                                  <span className="font-semibold text-slate-500"><T>{"Pulang"}</T></span>
-                                </div>
-                              );
-                            }
-
-                            if (col.type === "jp" && col.jpNumber !== undefined) {
-                              const jam = col.jpNumber;
-                              const cellData = getClassCellData(hari, jam);
-
-                              if (cellData) {
-                                const { items, editItems, displayMapel, displayMapelFull, incidentalDescription, teacherDisplay, visual, date, editable } = cellData;
-                                const displayGuru = teacherDisplay.text;
-
-                                return (
-                                  <div 
-                                    key={`mob-cell-${idx}`}
-                                    onClick={() => setSelectedDetail({
-                                      hari,
-                                      jam,
-                                      waktu: classCellTime(items, col.timeRange),
-                                      items,
-                                    })}
-                                    className={`relative p-3 rounded-lg border flex items-center justify-between gap-3 cursor-pointer hover:ring-2 transition-all active:scale-[0.98] ${visual.mobile}`}
-                                    title={`${visual.legend} • Klik untuk detail pelajaran & pengampu`}
-                                  >
-                                    {isAdmin && onEditSchedule && editable && (
-                                      <button
-                                        type="button"
-                                        onClick={(event) => { event.stopPropagation(); onEditSchedule(editItems, { initialDate: date, datedOnly: editItems.some(item => "source" in item && item.source !== "MASTER") }); }}
-                                        className="absolute right-2 top-2 rounded-lg border border-blue-200 bg-white/90 p-1.5 text-blue-700 shadow-sm hover:bg-blue-50"
-                                        data-export-ignore="true"
-                                      title="Quick Edit — permanen atau insidental"
-                                      >
-                                        <Pencil className="h-3.5 w-3.5" />
-                                      </button>
-                                    )}
-                                    <div>
-                                      <span className={`text-[9px] font-extrabold uppercase bg-white px-1.5 py-0.5 rounded mr-2 border shadow-3xs ${visual.periodBadge}`}>
-                                        Jam {jam}
-                                      </span>
-                                      <span className="text-xs font-semibold text-slate-500">
-                                        {classCellTime(items, col.timeRange)}
-                                      </span>
-                                      <h4 className="font-bold text-slate-800 text-sm mt-1" title={displayMapelFull}>{displayMapel}</h4>
-                                      {incidentalDescription && <p className="text-xs mt-1 break-words">{incidentalDescription}</p>}
-                                      <p className="text-xs opacity-95 text-slate-600 mt-1 font-medium">
-                                        {teacherDisplay.prefix || "Guru: "}<span className={`font-bold ${visual.teacherText}`}>{displayGuru || "Tanpa Guru"}</span>
-                                      </p>
-                                      {visual.label && <span className="mt-1 inline-block text-[9px] font-black uppercase tracking-wide opacity-75">{visual.label}</span>}
-                                    </div>
-                                  </div>
-                                );
-                              } else {
-                                return (
-                                  <div 
-                                    key={`mob-cell-${idx}`}
-                                    className="p-2.5 rounded-lg border border-dashed border-slate-200 bg-slate-50/30 text-slate-400 text-xs italic flex justify-between"
-                                  >
-                                    <span className="font-medium text-slate-400">Jam {jam} ({col.timeRange})</span>
-                                    <span className="font-semibold text-slate-400">Kosong {isAdmin && onEditSchedule && scheduleViewMode === "THIS_WEEK" && <button className="text-blue-700 not-italic" onClick={()=>openEmptySlot(hari,jam,col.timeRange)}>+ Isi</button>}</span>
-                                  </div>
-                                );
-                              }
-                            } else if (col.type === "break" || col.type === "ishoma") {
-                              const colors = getBreakColors(classType);
-
-                              return (
-                                <div 
-                                  key={`mob-cell-${idx}`}
-                                  className={`p-3 rounded-lg border flex items-center justify-between ${colors.bgMobile}`}
-                                >
-                                  <div className="flex items-center gap-2">
-                                    <span className={`animate-pulse w-2 h-2 rounded-full ${colors.pulse}`}></span>
-                                    <span className="text-xs font-black uppercase tracking-wide">{col.label}</span>
-                                  </div>
-                                  <span className={`text-xs font-extrabold px-2 py-0.5 rounded-md ${colors.badge}`}>
-                                    {col.timeRange}
-                                  </span>
-                                </div>
-                              );
-                            }
-                            return null;
-                          });
-                        })()}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+            </div>
             </div>
           </div>
         ) : (

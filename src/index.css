@@ -316,3 +316,28 @@
  .neo-timetable-panel input[type=date] { min-width:0; max-width:100%; }
  .neo-timeline-card button { text-align:start; }
 }
+
+/* Jadwal Kelas on phones: controls stay short so today's lessons are on the first screen. */
+@media(max-width:767px) {
+ .neo-class-page .neo-schedule-surface { padding:12px; }
+ .neo-class-page .neo-schedule-surface>.space-y-6 { margin-top:10px; }
+ .neo-class-page .space-y-6>:not(:last-child) { margin-bottom:10px; }
+ .neo-class-page .neo-schedule-toolbar { padding:8px; border-radius:12px; }
+ .neo-class-page .neo-schedule-toolbar>:not(:last-child) { margin-bottom:6px; }
+ .neo-class-page .neo-schedule-toolbar [role=group] { flex-wrap:nowrap; }
+ .neo-class-page .neo-schedule-toolbar [role=group] button { flex:1; min-width:0; padding:6px 4px; font-size:13px; }
+ .neo-class-page .neo-schedule-toolbar>div:nth-child(2) { justify-content:center; }
+ .neo-class-page .neo-day-focus { padding:0; border:0; background:none; }
+ .neo-class-page :is(.neo-day-focus-heading,.neo-day-step) { display:none; }
+ .neo-class-page .neo-day-tabs { flex-wrap:nowrap; gap:4px; overflow-x:auto; padding:3px; margin:-3px; }
+ .neo-class-page .neo-day-tabs button { flex:1 0 auto; min-width:46px; max-width:64px; min-height:48px; padding:4px 3px; font-size:12px; line-height:1.25; }
+ .neo-class-page .neo-day-tabs button:first-child { flex-shrink:1; }
+ .neo-class-page .neo-day-tabs small { font-size:12px; opacity:1; font-weight:500; }
+}
+.neo-class-row { display:flex; min-width:0; }
+.neo-class-lesson { flex:1; min-width:0; display:flex; align-items:center; gap:12px; padding:8px 12px; text-align:start; cursor:pointer; }
+.neo-class-lesson:focus-visible { outline-offset:-2px!important; }
+.neo-class-lesson .neo-class-time { flex:none; width:44px; font-size:13px; line-height:1.35; color:#52677b; font-variant-numeric:tabular-nums; }
+.neo-class-time>:is(b,span) { display:block; }
+.neo-class-time b { color:#162b40; }
+.neo-class-row-quiet { align-items:center; gap:12px; padding:7px 12px; background:#f1f5f9; color:#52677b; font-size:12px; font-variant-numeric:tabular-nums; }

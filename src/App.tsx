@@ -662,7 +662,7 @@ export default function App() {
   const activeNavItem = visibleNavItems.find(item => item.id === activePage && canSeeWorkspaceItem(item, isAdmin, isExamCommittee));
   const mobileShortcuts = visibleNavItems.filter(item => (examMode ? ["exam-dashboard", "exam-personal", "exam-room"] : isAdmin
     ? ["dashboard", "action-center", "input-pengganti"]
-    : ["dashboard", "jadwal-lengkap", "ajukan-izin"]).includes(item.id));
+    : ["dashboard", "jadwal-lengkap", "jadwal-kelas", "ajukan-izin"]).includes(item.id));
 
   return (
     <div className="neo-shell flex h-screen w-full bg-slate-50 font-sans text-slate-900 overflow-hidden">
