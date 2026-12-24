@@ -9,7 +9,7 @@ type Glyph = typeof CalendarDays;
 function Metric({ icon: Icon, label, value, hint, tone = 'navy', onClick }: {icon:Glyph; label:string;value:number;hint:string;tone?:string;onClick?:()=>void}) {
   const {t,language}=useLanguage();
   const content=<><div className="neo-metric-top"><span className="neo-metric-icon"><Icon size={19} aria-hidden="true"/></span><span>{t(label)}</span></div><strong className="neo-metric-number">{value.toLocaleString(localeIntl(language))}</strong><span className="neo-metric-hint">{t(hint)}</span></>;
-  return onClick?<button type="button" onClick={onClick} className={`neo-metric neo-tone-${tone} neo-metric-button`}>{content}</button>:<div className={`neo-metric neo-tone-${tone}`}>{content}</div>;
+  return onClick?<button type="button" onClick={onClick} className={`neo-metric neo-tone-${tone} neo-metric-button`} data-zero={value===0||undefined}>{content}</button>:<div className={`neo-metric neo-tone-${tone}`} data-zero={value===0||undefined}>{content}</div>;
 }
 function Workflow({ icon: Icon, label, description, onClick, count }: {icon:Glyph;label:string;description:string;onClick:()=>void;count?:number}) {
   const {t,language}=useLanguage();

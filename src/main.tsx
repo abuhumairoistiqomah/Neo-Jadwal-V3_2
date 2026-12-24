@@ -98,7 +98,7 @@ if (previewMode(window.location.search, window.parent !== window) === "mobile") 
     );
   });
 } else {
-  root.render(<div className="neo-preview-bootstrap" role="status">NEO JADWAL · Memuat aplikasi…</div>);
+  // index.html already shows the loading logo; it stays until the app replaces it.
   void import("./App.tsx").then(({ default: App }) => {
     root.render(
       <StrictMode>

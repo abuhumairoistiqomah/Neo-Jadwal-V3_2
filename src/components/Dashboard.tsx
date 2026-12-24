@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo } from "react";
 import { useDailyCalendarNotice } from "../hooks/useDailyCalendarNotice";
+import { LessonClock } from "./ui/LessonClock";
 import { TeacherDayOverview } from "./WorkspaceOverview";
 import type { WorkspaceLesson } from "../domain/schedule/workspaceOverview";
 import { deriveMissingTaskActions } from "../domain/actionCenter";
@@ -103,6 +104,12 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const [dashboardType, setDashboardType] = useState<"guru" | "wali-kelas">("guru");
   const [showNotifications, setShowNotifications] = useState<boolean>(true);
   const { open: showCalendarDetails, toggle: toggleCalendarDetails } = useDailyCalendarNotice();
+  // Phones start with one line; the daily hide choice still belongs to the full notice.
+  const [phoneCalendarOpen, setPhoneCalendarOpen] = useState(false);
+  const togglePhoneCalendar = () => {
+    if (!phoneCalendarOpen && !showCalendarDetails) toggleCalendarDetails();
+    setPhoneCalendarOpen(open => !open);
+  };
   const [selectedClass, setSelectedClass] = useState<string>(() => {
     return localStorage.getItem("dashboard_selected_class") || "";
   });
@@ -911,8 +918,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
         onOpenCalendar={() => setPage("education-calendar")} />
       {/* Active Academic Calendar Notice Banner */}
       {mergedCalendarEventsToday.length > 0 && (
-        <div className="neo-calendar-notice bg-emerald-50/80 border border-emerald-300 rounded-2xl p-4 shadow-xs space-y-3 transition-all">
-          <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div className={`neo-calendar-notice ${phoneCalendarOpen ? "" : "neo-calendar-closed"} bg-emerald-50/80 border border-emerald-300 rounded-2xl p-4 shadow-xs space-y-3 transition-all`}>
+          <button type="button" onClick={togglePhoneCalendar} aria-expanded={phoneCalendarOpen} className="neo-calendar-line md:hidden">
+            <CalendarDays className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span className="flex-1 min-w-0">{mergedCalendarEventsToday[0].nama_kegiatan}{mergedCalendarEventsToday.length > 1 ? ` +${mergedCalendarEventsToday.length - 1}` : ""}</span>
+            <ChevronDown className={`w-4 h-4 shrink-0 ${phoneCalendarOpen ? "rotate-180" : ""}`} aria-hidden="true" />
+          </button>
+          <div className="neo-calendar-full flex items-center justify-between gap-3 flex-wrap">
             <div className="neo-calendar-notice-heading flex items-center gap-2.5 text-emerald-950 font-extrabold text-sm">
               <div className="w-8 h-8 rounded-xl bg-emerald-600 text-white flex items-center justify-center font-bold shadow-xs shrink-0">
                 <CalendarDays className="w-4 h-4" />
@@ -946,9 +958,9 @@ export const Dashboard: React.FC<DashboardProps> = ({
             </button>
           </div>
 
-          {!showCalendarDetails && <p className="text-xs text-emerald-800"><T>{"Disembunyikan sampai pergantian hari WIB. Detail bisa dibuka kembali kapan saja."}</T></p>}
+          {!showCalendarDetails && <p className="neo-calendar-full text-xs text-emerald-800"><T>{"Disembunyikan sampai pergantian hari WIB. Detail bisa dibuka kembali kapan saja."}</T></p>}
           {showCalendarDetails && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div className="neo-calendar-events grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
               {mergedCalendarEventsToday.map((ev) => (
                 <div key={ev.key} className="neo-calendar-notice-card bg-white/95 border border-emerald-200 p-3 rounded-xl text-xs space-y-1.5 shadow-2xs">
                   <div className="neo-calendar-notice-title flex items-start justify-between gap-2">
@@ -1013,7 +1025,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
       {/* Alert Banner Container for Wali Kelas & Pendamping Kelas with Hide/Show Toggle */}
       {selectedTeacher && (waliLogsToday.length > 0 || pendampingLogsToday.length > 0) && (
-        <div className="bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 shadow-xs space-y-3">
+        <div className="neo-homeroom-alert bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 shadow-xs space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-2.5">
               <div className="w-9 h-9 rounded-xl bg-amber-500 text-white flex items-center justify-center font-bold shadow-xs shrink-0 mt-0.5 sm:mt-0">
@@ -1098,7 +1110,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {dashboardType === "guru" ? (
         <>
           {/* Teacher Search Section */}
-          <div className="neo-teacher-search-panel bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
+          <div className={`neo-teacher-search-panel ${currentTeacherObj ? "max-md:hidden" : ""} bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm`}>
             <h2 className="text-xl font-semibold text-slate-800 mb-3 flex items-center gap-2">
               <Search className="w-5 h-5 text-blue-600" />
               Pencarian Guru
@@ -1139,14 +1151,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           {/* Today's Schedule (Timetable vertikal) */}
           {selectedTeacher ? (
-            <div className="neo-timetable-panel bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
-              <div className="flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 mb-6">
+            <div className="neo-timetable-panel neo-teacher-day bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
+              <div className="neo-day-controls flex flex-col xl:flex-row justify-between items-start xl:items-center gap-4 mb-6">
                 <div>
                   <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
                     <Calendar className="w-5 h-5 text-blue-600" />
                     <T>{selectedDate === schoolToday ? "Jadwal Hari Ini" : "Jadwal tanggal pilihan"}</T>
                   </h2>
-                  <p className="text-sm text-slate-500">
+                  <p className="md:hidden text-sm text-slate-600">{selectedTeacher}</p>
+                  <p className="max-md:hidden text-sm text-slate-500">
                     Menampilkan jadwal mengajar hari <span className="font-semibold text-blue-600">{t(selectedDay)}</span>
                   </p>
                 </div>
@@ -1165,7 +1178,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
 
                   {/* Day Switcher */}
-                  <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl flex-1 sm:flex-initial">
+                  <div className="neo-day-switch flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl flex-1 sm:flex-initial">
                     {(["Senin", "Selasa", "Rabu", "Kamis", "Jumat"] as const).map((day) => (
                       <button
                         key={day}
@@ -1184,7 +1197,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                 </div>
               </div>
 
-              {mqTransfersError && <div role="alert" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+              {mqTransfersError && <div role="alert" className="neo-day-alert mb-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
                 Pelimpahan MQ belum dapat diverifikasi: {mqTransfersError}. Warning konflik tetap ditampilkan sampai data berhasil diverifikasi.
               </div>}
               {currentTeacherObj && selectedDate && <TeacherDayOverview rows={workspaceLessons} date={selectedDate} today={schoolToday}
@@ -1293,28 +1306,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         
                         {/* Item Details */}
                         <div className={`neo-timeline-card ${cardBgClass} border p-4 rounded-xl transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs`}>
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className={`text-xs font-bold px-2.5 py-1 rounded-md ${badgeClass}`}>
+                          <div className="neo-lesson-main space-y-1">
+                            <div className="neo-lesson-head flex items-center gap-2 flex-wrap">
+                              <span className={`neo-lesson-jp text-xs font-bold px-2.5 py-1 rounded-md ${badgeClass}`}>
                                 <T>{"Jam Ke-"}</T>{item.jam_ke}
                               </span>
-                              <span className="text-sm font-medium opacity-85">
-                                {(() => {
+                              <LessonClock className="text-sm font-medium opacity-85" time={
+                                (() => {
                                   const isMonToThu = ["Senin", "Selasa", "Rabu", "Kamis"].includes(selectedDay);
                                   const hasG12 = item.items.some(i => isGrade1Or2(i.kelas));
                                   if (isMonToThu && item.jam_ke === 6 && !item.items.some(i => "source" in i && i.source !== "MASTER")) {
                                     return hasG12 ? "14:00 - 14:20" : "14:00 - 15:00";
                                   }
                                   return item.mulai && item.selesai ? `${item.mulai} - ${item.selesai}` : JAM_TIME_MAP[item.jam_ke];
-                                })()}
-                              </span>
-                              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md ${tagClass}`}>
+                                })()} />
+                              <span className={`neo-lesson-tag ${labelText === "Kelas Tunggal" ? "max-md:hidden" : ""} text-[10px] font-semibold px-2 py-0.5 rounded-md ${tagClass}`}>
                                 {labelText}
                               </span>
                             </div>
 
                             {item.isCancelledForKalender && item.academicEvent ? (
-                              <div className="space-y-1.5 mt-1">
+                              <div className="neo-lesson-title space-y-1.5 mt-1">
                                 <h4 className="font-bold text-lg text-rose-950">{item.academicEvent.nama_kegiatan}</h4>
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className="text-xs font-bold text-rose-700 bg-white/90 border border-rose-200 px-3 py-1 rounded-lg w-fit shadow-2xs">
@@ -1329,7 +1341,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                                 )}
                               </div>
                             ) : (
-                              <h4 className="font-bold text-lg">{item.mapel}</h4>
+                              <h4 className="neo-lesson-title font-bold text-lg">{item.mapel}</h4>
                             )}
 
                             {item.teacherUnavailable.unavailable && !item.isInval && (
@@ -1571,7 +1583,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             })()}
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-3 text-sm">
+                          <div className="neo-lesson-place flex flex-wrap items-center gap-3 text-sm">
                             {isAdmin && onEditSchedule && !item.isInval && !item.isCancelledForKalender && !item.isCancelledForInval && (
                               <button
                                 type="button"
@@ -1611,7 +1623,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   })}
                 </div>
               ) : (
-                <div className="py-8 text-center text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl">
+                <div className="neo-day-empty py-8 text-center text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl">
                   <Clock className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                   <p className="font-medium text-slate-600"><T>{"Tidak ada jadwal mengajar pada hari"}</T> {selectedDay}</p>
                   <p className="text-xs text-slate-400 mt-1"><T>{"Hari ini adalah Jam Kosong (Free Period) bagi guru yang bersangkutan."}</T></p>
@@ -1619,7 +1631,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
               )}
             </div>
           ) : (
-            <div className="bg-white rounded-2xl border border-slate-200 p-8 shadow-sm text-center">
+            <div className="max-md:hidden bg-white rounded-2xl border border-slate-200 p-8 shadow-sm text-center">
               <User className="w-12 h-12 text-blue-300 mx-auto mb-3" />
               <h3 className="text-lg font-bold text-slate-800 mb-1"><T>{"Informasi Jadwal Guru"}</T></h3>
               <p className="text-slate-500 text-sm max-w-md mx-auto">
@@ -1691,7 +1703,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           {/* Today's Schedule for Class */}
           {selectedClass ? (
             <div className="neo-timetable-panel bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
-              <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6 pb-4 border-b border-slate-100">
+              <div className="neo-day-controls flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6 pb-4 border-b border-slate-100">
                 <div>
                   <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
                     <Calendar className="w-5 h-5 text-blue-600" />
@@ -1715,7 +1727,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   </div>
 
                   {/* Day Switcher */}
-                  <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl flex-1 sm:flex-initial">
+                  <div className="neo-day-switch flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl flex-1 sm:flex-initial">
                     {(["Senin", "Selasa", "Rabu", "Kamis", "Jumat"] as const).map((day) => (
                       <button
                         key={day}

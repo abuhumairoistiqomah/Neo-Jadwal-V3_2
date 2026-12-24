@@ -10,6 +10,7 @@ import {
   Teacher, ScheduleItem, LogIzinItem, ActivePage, JadwalInsidentalItem, MasterRuanganItem, KalenderAkademikItem 
 } from "./types";
 import { Dashboard } from "./components/Dashboard";
+import { LessonSkeleton } from "./components/ui/LessonSkeleton";
 import { ManagementWorkspace } from "./components/WorkspaceOverview";
 import { requireSupabaseClient } from "./infrastructure/supabase/client";
 import { ListMapel } from "./components/ListMapel";
@@ -692,7 +693,7 @@ export default function App() {
                 title="E-JADWAL AL-WILDAN 10"
               >
                 <img 
-                  src="https://raw.githubusercontent.com/abuhumairoistiqomah/neojadwal/13f1ed219dbb94a45cd51eedec99a80beaa2d5de/assets/image-removebg-preview%20(7).png" 
+                  src="/logo-al-wildan.png" 
                   alt="Logo Al-Wildan" 
                   className="w-10 h-10 object-contain shrink-0 transition-transform group-hover:scale-105"
                   referrerPolicy="no-referrer"
@@ -850,7 +851,7 @@ export default function App() {
             <div className="neo-brand flex items-center justify-between mb-4">
               <div className="flex items-center gap-3 min-w-0">
                 <img 
-                  src="https://raw.githubusercontent.com/abuhumairoistiqomah/neojadwal/13f1ed219dbb94a45cd51eedec99a80beaa2d5de/assets/image-removebg-preview%20(7).png" 
+                  src="/logo-al-wildan.png" 
                   alt="Logo Al-Wildan" 
                   className="w-10 h-10 object-contain shrink-0"
                   referrerPolicy="no-referrer"
@@ -1019,7 +1020,7 @@ export default function App() {
 
         {/* PAGE CONTENT CONTAINER */}
         <div className="neo-content flex-1 min-h-0 overflow-y-auto bg-slate-50 p-3 sm:p-5 md:p-7">
-          <div className="neo-page max-w-[1440px] mx-auto space-y-5">
+          <div className={`neo-page max-w-[1440px] mx-auto space-y-5 ${activePage === "dashboard" && !(isAdmin && staffWorkspace === "management") ? "neo-page-teacher" : ""}`}>
             <div className="neo-page-context flex items-center gap-2 text-xs font-semibold text-slate-500" aria-label={t("Navigasi Fitur Sistem")}>
               <Home className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>NEO JADWAL</span><ChevronRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1045,7 +1046,7 @@ export default function App() {
             )}
             {contextReady&&authReady&&(activePage==='dashboard'||activePage==='exam-dashboard')&&<DailyLeaveNotice key={`daily-${schoolToday}-${isAdmin}`}/>}
             {contextReady&&authReady&&activePage==='medical-records'&&(isAdmin?<Suspense fallback={<p>Memuat…</p>}><MedicalRecords/></Suspense>:<AdminOnlyFallback onBack={()=>setActivePage(examMode?'exam-dashboard':'dashboard')}/>)}
-            {!contextReady||!authReady ? <p role="status"><T>Memuat halaman…</T></p> : null}
+            {!contextReady||!authReady ? <LessonSkeleton label={t("Memuat halaman…")}/> : null}
             {contextError&&<div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 break-words"><T>Informasi periode ujian belum dapat dimuat.</T> {contextError}</div>}
             {contextReady&&authReady&&!contextError&&activePage === "exam-supervisor-broadcast" && ((isAdmin || isExamCommittee) ? <Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamSupervisorBroadcastWorkspace events={examEvents} today={schoolToday} refresh={examRefresh}/></Suspense> : <AdminOnlyFallback onBack={()=>setActivePage(examMode?"exam-dashboard":"dashboard")}/>)}
             {contextReady&&authReady&&isExamPage(activePage)&&!contextError&&<Suspense fallback={<p role="status"><T>Memuat halaman…</T></p>}><ExamScheduleWorkspace page={activePage} events={examEvents} today={schoolToday} refresh={examRefresh} selectedTeacher={selectedTeacher} onTeacher={setSelectedTeacher} isAdmin={isAdmin}/></Suspense>}
@@ -1067,7 +1068,7 @@ export default function App() {
                 <T>{"Data jadwal berubah. Tekan Muat Ulang Data setelah menyelesaikan pekerjaan Anda."}</T>
               </p>
             )}
-            {needsRegular && contextReady && authReady && (snapshotLoading || (!snapshotLoaded&&!snapshotError)) && <p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm">Memuat jadwal terkini dari Supabase…</p>}
+            {needsRegular && contextReady && authReady && (snapshotLoading || (!snapshotLoaded&&!snapshotError)) && <LessonSkeleton label="Memuat jadwal terkini dari Supabase…"/>}
             
             {needsRegular && historyLoading && <p role="status" className="rounded-xl border border-blue-100 bg-blue-50 px-4 py-2 text-blue-800 text-sm"><T>{"Memuat jadwal tanggal lama…"}</T></p>}
             {/* Never render a stale/empty schedule as if it were the live school timetable. */}
