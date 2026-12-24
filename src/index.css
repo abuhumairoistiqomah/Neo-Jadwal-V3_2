@@ -395,8 +395,9 @@
  .neo-day-controls h2 { font-size:16px; }
  .neo-day-controls h2 svg,.neo-day-controls span:has(+ input[type=date]) { display:none; }
  .neo-day-controls>div:last-child { display:contents; }
- .neo-day-controls .neo-day-switch { flex:1 0 100%; flex-wrap:nowrap; }
- .neo-day-controls .neo-day-switch button { flex:1; min-width:0; min-height:38px; padding:4px 2px; }
+ .neo-day-controls .neo-day-switch { flex:1 0 100%; flex-wrap:nowrap; background:#d5e2ee; }
+ .neo-day-controls .neo-day-switch button { flex:1; min-width:0; min-height:38px; padding:4px 2px; color:#2b465f; }
+ .neo-day-controls .neo-day-switch button.bg-white { background:var(--neo-navy); color:#fff; }
  .neo-timetable-panel:not(.neo-teacher-day)>.neo-day-controls { margin-bottom:14px; }
  .neo-timetable-panel:not(.neo-teacher-day)>.neo-day-controls>div:first-child { flex-basis:100%; }
 
