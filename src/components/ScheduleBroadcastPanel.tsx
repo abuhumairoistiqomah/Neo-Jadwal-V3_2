@@ -101,7 +101,8 @@ export function ScheduleBroadcastShare({schedule,filename,revision,simple=false}
  };
  if(simple){
   const label=!ready?'Memeriksa BC…':!chosen?'BC tidak tersedia':sharing?'Membuka menu berbagi…':!file?(imageError?'Coba lagi — Share BC':'Menyiapkan PDF…'):'Share BC ke Orang Tua';
-  return <section className="space-y-1" data-export-ignore="true">
+  // The minimum height keeps room for the WhatsApp hint, so the schedule below does not move when it appears.
+  return <section className="space-y-1 min-h-[76px] md:min-h-[60px]" data-export-ignore="true">
    <button type="button" className="rounded-lg bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white disabled:bg-slate-200 disabled:text-slate-500" disabled={!ready||!chosen||sharing||(!file&&!imageError)} onClick={shareSimple}>{label}</button>
    {lookupError&&<p className="text-xs text-slate-600" role="status">BC belum dapat diperiksa. Sistem mencoba lagi otomatis.</p>}
    {imageError&&<p className="text-xs text-red-700" role="alert">{imageError}</p>}

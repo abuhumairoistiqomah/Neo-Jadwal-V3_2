@@ -42,9 +42,10 @@ import type { SubstituteConstraint } from "./domain/substituteAvailability";
 
 import { T, useLanguage } from './i18n/LanguageProvider';
 import { LanguageSelector } from './i18n/LanguageSelector';
+import { preloadablePage } from './components/ui/preloadablePage';
 // Keep the daily Dashboard eager; feature modules load only on navigation.
-const JadwalLengkap = lazy(() => import("./components/JadwalLengkap").then(m => ({ default: m.JadwalLengkap })));
-const JadwalKelas = lazy(() => import("./components/JadwalKelas").then(m => ({ default: m.JadwalKelas })));
+const JadwalLengkap = preloadablePage(() => import("./components/JadwalLengkap").then(m => m.JadwalLengkap));
+const JadwalKelas = preloadablePage(() => import("./components/JadwalKelas").then(m => m.JadwalKelas));
 const JadwalRuangan = lazy(() => import("./components/JadwalRuangan").then(m => ({ default: m.JadwalRuangan })));
 const InputGuruPengganti = lazy(() => import("./components/InputGuruPengganti").then(m => ({ default: m.InputGuruPengganti })));
 const LogGuruPengganti = lazy(() => import("./components/LogGuruPengganti").then(m => ({ default: m.LogGuruPengganti })));
@@ -659,6 +660,16 @@ export default function App() {
     ...navItems.filter(item=>item.id === "medical-records" || item.id === "exam-periods" || item.id === "exam-import" || item.id === "exam-leave-approval" || item.id === "exam-badal" || item.id === "exam-availability" || item.id === "exam-log" || item.id === "exam-analytics" || item.id === "exam-committee" || item.id === "exam-controlling"),
   ];
   const visibleNavItems = (examMode ? examNavItems : navItems).filter(item=>canSeeWorkspaceItem(item, authReady && isAdmin, authReady && isExamCommittee)).map(item=>isExamCommittee&&item.id==="exam-log"?{...item,section:"Ujian"}:item);
+  // Fetch the two most used pages quietly once the first screen is ready, so opening them has no empty moment.
+  useEffect(() => {
+    if (!snapshotLoaded) return;
+    const timer = window.setTimeout(() => {
+      JadwalLengkap.preload();
+      JadwalKelas.preload();
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [snapshotLoaded]);
+
   const activeNavItem = visibleNavItems.find(item => item.id === activePage && canSeeWorkspaceItem(item, isAdmin, isExamCommittee));
   const mobileShortcuts = visibleNavItems.filter(item => (examMode ? ["exam-dashboard", "exam-personal", "exam-room"] : isAdmin
     ? ["dashboard", "action-center", "input-pengganti"]

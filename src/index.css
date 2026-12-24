@@ -341,3 +341,12 @@
 .neo-class-time>:is(b,span) { display:block; }
 .neo-class-time b { color:#162b40; }
 .neo-class-row-quiet { align-items:center; gap:12px; padding:7px 12px; background:#f1f5f9; color:#52677b; font-size:12px; font-variant-numeric:tabular-nums; }
+
+/* Gentle feedback. Entrance plays when a page (or a phone day) is first drawn; skipped for people who reduce motion. */
+@media screen and (prefers-reduced-motion:no-preference) {
+ @keyframes neo-enter { from { opacity:0; transform:translateY(6px); } }
+ .neo-page>.space-y-5>*,.neo-page>.neo-hero,.neo-class-days>section { animation:neo-enter .2s cubic-bezier(.2,.7,.2,1); }
+ .neo-shell :is(.neo-action,.neo-mobile-bar button,.neo-class-page button) { transition:transform .15s,background-color .15s,border-color .15s,color .15s; }
+ .neo-shell :is(.neo-action,.neo-mobile-bar button,.neo-class-page button):active:not(:disabled) { transform:scale(.97); }
+ .neo-shell .neo-class-page .neo-class-lesson:active { transform:scale(.99); }
+}
