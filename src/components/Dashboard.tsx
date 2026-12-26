@@ -1746,15 +1746,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           {/* Today's Schedule for Class */}
           {selectedClass ? (
-            <div className="neo-timetable-panel bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
+            <div className="neo-timetable-panel neo-class-day bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm">
               <div className="neo-day-controls flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4 mb-6 pb-4 border-b border-slate-100">
                 <div>
                   <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
                     <Calendar className="w-5 h-5 text-blue-600" />
-                    <T>{"Jadwal Harian Kelas"}</T> {selectedClass}
+                    <T>{"Jadwal Harian Kelas"}</T> <span className="max-md:hidden">{selectedClass}</span>
                   </h2>
                   <p className="text-sm text-slate-500 mt-1">
-                    Menampilkan jadwal aktual: <span className="font-semibold text-blue-600">{formattedDateForUI || t(selectedDay)}</span>
+                    <span className="max-md:hidden">Menampilkan jadwal aktual: </span><span className="font-semibold text-blue-600">{formattedDateForUI || t(selectedDay)}</span>
                   </p>
                 </div>
 
@@ -1809,15 +1809,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                         <div className="absolute -left-[31px] top-1.5 w-4 h-4 rounded-full border-4 border-white bg-slate-300 shadow-xs"></div>
                         <div className="neo-timeline-card bg-slate-50 border border-slate-100 p-4 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
                           <div className="space-y-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-slate-200 text-slate-600 border border-slate-300">
+                            <div className="neo-class-head flex items-center gap-2 flex-wrap">
+                              <span className="neo-class-jp text-xs font-bold px-2.5 py-1 rounded-md bg-slate-200 text-slate-600 border border-slate-300">
                                 <T>{"Jam Ke-"}</T>{period.jam_ke}
                               </span>
-                              <span className="text-sm font-medium text-slate-500">
+                              <span className="neo-class-clock text-sm font-medium text-slate-500">
                                 {timeLabel}
                               </span>
                             </div>
-                            <h4 className="font-semibold text-slate-400 italic">Jam Kosong / Istirahat / Belum Ada Jadwal</h4>
+                            <h4 className="neo-class-title font-semibold text-slate-400 italic">Jam Kosong / Istirahat / Belum Ada Jadwal</h4>
                           </div>
                         </div>
                       </div>
@@ -1847,15 +1847,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       
                       <div className={`neo-timeline-card ${cardBg} border p-4.5 rounded-xl transition-all flex flex-col justify-between gap-4 shadow-xs`}>
                         <div className="space-y-2">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-white text-slate-800 border border-slate-200 shadow-2xs">
+                          <div className="neo-class-head flex items-center gap-2 flex-wrap">
+                            <span className="neo-class-jp text-xs font-bold px-2.5 py-1 rounded-md bg-white text-slate-800 border border-slate-200 shadow-2xs">
                               <T>{"Jam Ke-"}</T>{period.jam_ke}
                             </span>
-                            <span className="text-sm font-medium text-slate-700 bg-white/80 px-2.5 py-1 rounded-md border border-slate-200/60">
-                              {timeLabel}
+                            <span className="neo-class-clock text-sm font-medium text-slate-700 bg-white/80 px-2.5 py-1 rounded-md border border-slate-200/60">
+                              {timeLabel.split(" - ").map((part, i) => <React.Fragment key={i}>{i > 0 && <i className="not-italic"> - </i>}<span>{part}</span></React.Fragment>)}
                             </span>
                             {period.isAcademicEvent && period.academicEvent && (
-                              <span className="text-xs font-extrabold px-2.5 py-1 rounded-md bg-rose-100 text-rose-900 border border-rose-300 flex items-center gap-1 shadow-2xs">
+                              <span className="max-md:hidden text-xs font-extrabold px-2.5 py-1 rounded-md bg-rose-100 text-rose-900 border border-rose-300 flex items-center gap-1 shadow-2xs">
                                 🎉 {period.academicEvent.nama_kegiatan}
                               </span>
                             )}
@@ -1865,13 +1865,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               </span>
                             )}
                             {period.hasIzin && !period.hasMissingReplacement && !period.isAcademicEvent && (
-                              <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 shadow-2xs">
+                              <span className="max-md:hidden text-xs font-bold px-2.5 py-1 rounded-md bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 shadow-2xs">
                                 {period.periodLogs.every(isAcknowledgedTeamTeachingCoverage)
                                   ? "👥 Ditangani Team Teaching" : "🚨 Guru Pengganti"}
                               </span>
                             )}
                             {period.hasMissingReplacement && !period.isAcademicEvent && (
-                              <span className="text-xs font-bold px-2.5 py-1 rounded-md bg-rose-100 text-rose-900 border border-rose-300 flex items-center gap-1 shadow-2xs">
+                              <span className={`${period.hasIzin ? "max-md:hidden" : ""} text-xs font-bold px-2.5 py-1 rounded-md bg-rose-100 text-rose-900 border border-rose-300 flex items-center gap-1 shadow-2xs`}>
                                 ⚠️ Pengganti Belum Ditentukan
                               </span>
                             )}
@@ -1890,19 +1890,19 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             )}
                           </div>
 
-                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <div className="neo-class-body flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                             {period.isAcademicEvent && period.academicEvent ? (
-                              <div className="space-y-1">
+                              <div className="neo-class-title space-y-1">
                                 <h4 className="font-bold text-lg text-rose-950">{period.academicEvent.nama_kegiatan}</h4>
                                 <span className="inline-block text-xs font-semibold text-rose-700 bg-white/90 border border-rose-200 px-2.5 py-0.5 rounded-lg shadow-2xs">
                                   {period.academicEvent.tipe}
                                 </span>
                               </div>
                             ) : (
-                              <h4 className="font-bold text-lg text-slate-900">{period.mapel}</h4>
+                              <h4 className="neo-class-title font-bold text-lg text-slate-900">{period.mapel}</h4>
                             )}
 
-                            <div className="flex flex-wrap items-center gap-4 text-xs">
+                            <div className="neo-class-place flex flex-wrap items-center gap-4 text-xs">
                               {period.ruangan && (
                                 <div className="bg-white/80 px-2.5 py-1 rounded-md border border-slate-200">
                                   <span className="font-bold text-slate-400 uppercase text-[9px] mr-1"><T>{"Ruangan:"}</T></span>
@@ -1922,7 +1922,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           
                           {/* Active Teachers Display (Only for regular KBM) */}
                           {!period.isAcademicEvent && (
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5 bg-white/80 border border-slate-200/60 p-2 rounded-xl text-xs">
+                            <div className="neo-class-teachers mt-2 flex flex-wrap items-center gap-1.5 bg-white/80 border border-slate-200/60 p-2 rounded-xl text-xs">
                               <span className="font-bold text-slate-500 uppercase text-[9px] tracking-wider block mr-1"><T>{"Guru Mengajar:"}</T></span>
                               {period.teachersStatus
                                 .filter(ts => !ts.isIzin)
