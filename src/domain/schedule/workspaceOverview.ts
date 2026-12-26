@@ -66,6 +66,11 @@ export function schoolClockMinutes(now = new Date()) {
   const parts = new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Jakarta',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now);
   return Number(parts.find(part=>part.type==='hour')?.value)*60 + Number(parts.find(part=>part.type==='minute')?.value);
 }
+/** Is this lesson time ("08:40 - 09:40") running at this minute? End time is no longer running. */
+export function isClockNow(clock: string | undefined, minutes: number) {
+  const time = interval(clock);
+  return time !== null && time.start <= minutes && minutes < time.end;
+}
 /** A schedule projection, never physical teaching/attendance. If any clock or
  * conflict is uncertain, show the first planned JP instead of claiming "next". */
 export function pickWorkspaceLesson(active: readonly WorkspaceLesson[], date: string, today: string, minutes: number) {

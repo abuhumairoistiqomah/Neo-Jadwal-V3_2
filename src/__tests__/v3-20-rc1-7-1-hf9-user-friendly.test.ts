@@ -45,7 +45,7 @@ test('HF9: leave form shows friendly status and a searchable teacher picker', ()
 
 test('HF9: new labels exist in English and Arabic', () => {
   for (const key of ['Login Staf', 'Mode Staf Aktif', 'Khusus Admin & Wakakur', 'Muat Ulang Data',
-    'Input Badal', 'Daftar Badal dari Izin', 'Perizinan Guru', 'Lengkapi Tugas Badal', 'Cari nama guru...']) {
+    'Input Badal', 'Edit Izin', 'Perizinan Guru', 'Lengkapi Tugas Badal', 'Cari nama guru...']) {
     assert.ok(en[key] && ar[key], `missing translation: ${key}`);
     assert.notEqual(tr(key, 'en'), key);
   }

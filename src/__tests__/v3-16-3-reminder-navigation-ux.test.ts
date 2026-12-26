@@ -33,7 +33,7 @@ test('V3.16.3: every existing admin route is preserved and grouped logically', (
   ].sort());
   assert.equal(byId('approval-izin')?.section, 'Administrasi');
   // RC1.7.1 HF9: one term (Badal) for the substitute workflow.
-  assert.equal(byId('approved-leave-list')?.label, 'Daftar Badal dari Izin');
+  assert.equal(byId('approved-leave-list')?.label, 'Edit Izin');
   assert.equal(byId('input-pengganti')?.label, 'Input Badal');
   assert.equal(byId('schedule-incidental')?.section, 'Kelola Jadwal & Kalender');
   assert.equal(byId('operational-calendar')?.adminOnly, true, 'V3.19 operational calendar must remain admin-only');

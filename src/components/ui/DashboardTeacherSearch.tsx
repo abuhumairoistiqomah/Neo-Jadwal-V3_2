@@ -6,10 +6,11 @@ interface Props {
   teachers: Teacher[];
   selectedTeacher: string;
   onSelectTeacher: (name: string) => void;
+  placeholder?: string;
 }
 
 /** Keeps typing and the autocomplete inside a small subtree, away from Dashboard calculations. */
-export const DashboardTeacherSearch: React.FC<Props> = ({ teachers, selectedTeacher, onSelectTeacher }) => {
+export const DashboardTeacherSearch: React.FC<Props> = ({ teachers, selectedTeacher, onSelectTeacher, placeholder = "Cari Nama Guru atau Mata Pelajaran..." }) => {
   const [query, setQuery] = useState(selectedTeacher);
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -35,7 +36,7 @@ export const DashboardTeacherSearch: React.FC<Props> = ({ teachers, selectedTeac
     <div className="relative">
       <input id="teacher-search-input" type="text"
         className="w-full pl-11 pr-10 py-3.5 bg-slate-50 hover:bg-slate-100/75 focus:bg-white text-slate-800 border border-slate-200 focus:border-blue-500 rounded-xl outline-none transition-all font-medium text-base shadow-sm"
-        placeholder="Cari Nama Guru atau Mata Pelajaran..."
+        placeholder={placeholder}
         value={query} onChange={event => { setQuery(event.target.value); setOpen(true); }}
         onFocus={() => setOpen(true)} />
       <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"><Search className="w-5 h-5" /></div>

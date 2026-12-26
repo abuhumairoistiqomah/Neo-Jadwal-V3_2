@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useLayoutEffect, useMemo } from "react";
 import { useDailyCalendarNotice } from "../hooks/useDailyCalendarNotice";
+import { useWideScreen } from "../hooks/useWideScreen";
 import { LessonClock } from "./ui/LessonClock";
+import { NoticeDock } from "./ui/NoticeDock";
+import { NowPointer } from "./ui/NowPointer";
 import { TeacherDayOverview } from "./WorkspaceOverview";
 import type { WorkspaceLesson } from "../domain/schedule/workspaceOverview";
 import { deriveMissingTaskActions } from "../domain/actionCenter";
@@ -26,7 +29,7 @@ import type { SubstituteConstraint } from "../domain/substituteAvailability";
 import { buildDashboardEffectiveDay, dashboardAvailableTeamTeachingPeers, getDashboardClassSlotItems, selectOperationalTeacherSchedules, type DashboardEffectiveItem } from "../domain/schedule/dashboardEffectiveDay";
 import { 
   Search, Calendar, CalendarDays, BookOpen, Clock, Users, UserPlus, GraduationCap,
-  History, BarChart2, User, ChevronRight, X, Table, ChevronDown, Bell, Eye, EyeOff, AlertTriangle, ClipboardCheck, Pencil 
+  History, BarChart2, User, ChevronRight, X, Table, ChevronDown, Bell, Eye, EyeOff, AlertTriangle, ClipboardCheck, Pencil, UserX, CalendarClock
 } from "lucide-react";
 import { getSchoolTodayISO, getSchoolWeekDateStrings } from "../domain/date";
 import { olderHistoryStart } from "../domain/schedule/publicHistory";
@@ -71,6 +74,9 @@ interface DashboardProps {
   onShowDate?: (date: string) => void;
   /** Oldest loaded date; null when every date is loaded. */
   loadedFrom?: string | null;
+  /** Computer icon for today's leave: its number, and where the pop-up list must be drawn. */
+  leaveCount?: number | null;
+  onLeaveSlot?: (slot: HTMLElement | null) => void;
 }
 
 export const Dashboard: React.FC<DashboardProps> = ({
@@ -92,6 +98,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
   setPage,
   onShowDate,
   loadedFrom = null,
+  leaveCount = 0,
+  onLeaveSlot,
 }) => {
   const {t, language}=useLanguage();
   const [mqTransfers, setMqTransfers] = useState<MqTransferRecord[]>([]);
@@ -102,6 +110,10 @@ export const Dashboard: React.FC<DashboardProps> = ({
   const mqTransferRepository = useMemo(() => new MqStudentTransferRepository(), []);
   const [selectedDay, setSelectedDay] = useState<"Senin" | "Selasa" | "Rabu" | "Kamis" | "Jumat">("Senin");
   const [dashboardType, setDashboardType] = useState<"guru" | "wali-kelas">("guru");
+  const wide = useWideScreen();
+  const [openNotice, setOpenNotice] = useState("");
+  const [agendaCount, setAgendaCount] = useState<number | null>(0);
+  const [agendaSlot, setAgendaSlot] = useState<HTMLElement | null>(null);
   const [showNotifications, setShowNotifications] = useState<boolean>(true);
   const { open: showCalendarDetails, toggle: toggleCalendarDetails } = useDailyCalendarNotice();
   // Phones start with one line; the daily hide choice still belongs to the full notice.
@@ -909,15 +921,92 @@ export const Dashboard: React.FC<DashboardProps> = ({
     });
   }, [kalenderAkademik, selectedDate]);
 
+  const calendarCards = (
+    <div className="neo-calendar-events grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+      {mergedCalendarEventsToday.map((ev) => (
+        <div key={ev.key} className="neo-calendar-notice-card bg-white/95 border border-emerald-200 p-3 rounded-xl text-xs space-y-1.5 shadow-2xs">
+          <div className="neo-calendar-notice-title flex items-start justify-between gap-2">
+            <span className="font-extrabold text-slate-900 text-[13px] leading-snug">{ev.nama_kegiatan}</span>
+            <span className="bg-emerald-100 text-emerald-900 text-[10px] font-black px-2 py-0.5 rounded uppercase shrink-0 border border-emerald-200">
+              {ev.tipe}
+            </span>
+          </div>
+          <div className="text-[11px] text-slate-600 font-medium leading-relaxed">
+            <span>Cakupan: </span>
+            <strong className="text-slate-800">
+              {ev.cakupan || (ev.kelasList.length > 0 ? "Kelas" : "Semua")}
+            </strong>
+            {ev.kelasList.length > 0 && (
+              <span className="text-slate-700 font-medium"> • {ev.kelasList.join(", ")}</span>
+            )}
+            {ev.jp_mulai !== null && ev.jp_mulai !== undefined
+              ? ` • Jam Ke-${ev.jp_mulai} s.d. ${ev.jp_selesai}`
+              : " • Seluruh Hari"}
+          </div>
+          {ev.keterangan && (
+            <p className="text-[11px] text-emerald-900/90 italic bg-emerald-50/60 p-1.5 rounded-lg border border-emerald-100">
+              {ev.keterangan}
+            </p>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+  const badalDetails = (
+    <div className="space-y-3 pt-2 border-t border-amber-200/60">
+      {/* Alert for Wali Kelas */}
+      {waliClass && waliLogsToday.length > 0 && (
+        <div className="bg-white border-l-4 border-amber-500 rounded-xl p-3.5 shadow-2xs">
+          <div className="flex items-center gap-2 text-amber-900 font-extrabold text-xs mb-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+            <span className="uppercase tracking-wider">INFO KELAS WALI ({waliClass}):</span>
+          </div>
+          <div className="text-slate-800 text-xs space-y-2">
+            {waliLogsToday.map((log) => (
+              <div key={log.id} className="flex items-start gap-2 bg-amber-50/80 p-2.5 rounded-lg border border-amber-100">
+                <span className="leading-relaxed">
+                  🔔 Kelas <strong>{log.kelas}</strong> (Jam ke-{log.jam_ke} - <em>{log.mapel}</em>): Guru utama <strong>{log.guru_izin}</strong> izin.<SubstituteWarningSuffix log={log} assignedClass="text-amber-950 underline decoration-amber-400 font-extrabold" />
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Alert for Pendamping Kelas */}
+      {pendampingClass && pendampingLogsToday.length > 0 && (
+        <div className="bg-white border-l-4 border-indigo-500 rounded-xl p-3.5 shadow-2xs">
+          <div className="flex items-center gap-2 text-indigo-950 font-extrabold text-xs mb-2.5">
+            <Bell className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span className="uppercase tracking-wider">INFO KELAS DAMPINGAN ({pendampingClass}):</span>
+          </div>
+          <div className="text-slate-800 text-xs space-y-2">
+            {pendampingLogsToday.map((log) => (
+              <div key={log.id} className="flex items-start gap-2 bg-indigo-50/80 p-2.5 rounded-lg border border-indigo-100">
+                <span className="leading-relaxed">
+                  🔔 Kelas <strong>{log.kelas}</strong> (Jam ke-{log.jam_ke} - <em>{log.mapel}</em>): Guru utama <strong>{log.guru_izin}</strong> izin.<SubstituteWarningSuffix log={log} assignedClass="text-indigo-950 underline decoration-indigo-400 font-extrabold" />
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+  const homeroomLogs = selectedTeacher ? [...waliLogsToday, ...pendampingLogsToday] : [];
+  const uncovered = [...new Map(homeroomLogs.map(log => [log.id, log])).values()]
+    .filter(log => !log.guru_pengganti?.trim() && !isAcknowledgedTeamTeachingCoverage(log));
+
   return (
     <div className="neo-teacher-dashboard space-y-5">
       {/* V3.16 independent 14-day agenda. Collapsed by default, never touches the timetable. */}
       <EducationReminder key={`education-reminder-${calendarAuthEpoch || 0}`}
         teachers={teachers} schedules={schedules} selectedTeacher={selectedTeacher}
         today={getSchoolTodayISO()} authEpoch={calendarAuthEpoch}
+        docked={wide} slot={agendaSlot} onCount={setAgendaCount}
         onOpenCalendar={() => setPage("education-calendar")} />
       {/* Active Academic Calendar Notice Banner */}
-      {mergedCalendarEventsToday.length > 0 && (
+      {!wide && mergedCalendarEventsToday.length > 0 && (
         <div className={`neo-calendar-notice ${phoneCalendarOpen ? "" : "neo-calendar-closed"} bg-emerald-50/80 border border-emerald-300 rounded-2xl p-4 shadow-xs space-y-3 transition-all`}>
           <button type="button" onClick={togglePhoneCalendar} aria-expanded={phoneCalendarOpen} className="neo-calendar-line md:hidden">
             <CalendarDays className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -960,35 +1049,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
           {!showCalendarDetails && <p className="neo-calendar-full text-xs text-emerald-800"><T>{"Disembunyikan sampai pergantian hari WIB. Detail bisa dibuka kembali kapan saja."}</T></p>}
           {showCalendarDetails && (
-            <div className="neo-calendar-events grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-              {mergedCalendarEventsToday.map((ev) => (
-                <div key={ev.key} className="neo-calendar-notice-card bg-white/95 border border-emerald-200 p-3 rounded-xl text-xs space-y-1.5 shadow-2xs">
-                  <div className="neo-calendar-notice-title flex items-start justify-between gap-2">
-                    <span className="font-extrabold text-slate-900 text-[13px] leading-snug">{ev.nama_kegiatan}</span>
-                    <span className="bg-emerald-100 text-emerald-900 text-[10px] font-black px-2 py-0.5 rounded uppercase shrink-0 border border-emerald-200">
-                      {ev.tipe}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-600 font-medium leading-relaxed">
-                    <span>Cakupan: </span>
-                    <strong className="text-slate-800">
-                      {ev.cakupan || (ev.kelasList.length > 0 ? "Kelas" : "Semua")}
-                    </strong>
-                    {ev.kelasList.length > 0 && (
-                      <span className="text-slate-700 font-medium"> • {ev.kelasList.join(", ")}</span>
-                    )}
-                    {ev.jp_mulai !== null && ev.jp_mulai !== undefined
-                      ? ` • Jam Ke-${ev.jp_mulai} s.d. ${ev.jp_selesai}`
-                      : " • Seluruh Hari"}
-                  </div>
-                  {ev.keterangan && (
-                    <p className="text-[11px] text-emerald-900/90 italic bg-emerald-50/60 p-1.5 rounded-lg border border-emerald-100">
-                      {ev.keterangan}
-                    </p>
-                  )}
-                </div>
-              ))}
-            </div>
+            calendarCards
           )}
         </div>
       )}
@@ -1019,12 +1080,27 @@ export const Dashboard: React.FC<DashboardProps> = ({
           }`}
         >
           <Users className="w-5 h-5" />
-          <span><T>{"Dashboard Wali Kelas"}</T></span>
+          <span><T>{"Dashboard Kelas"}</T></span>
         </button>
+        {wide && <NoticeDock open={openNotice} onOpen={setOpenNotice} items={[
+          { id: "izin", label: "Guru Izin Hari Ini", icon: UserX, count: leaveCount, content: <div ref={onLeaveSlot} /> },
+          { id: "badal", label: "Warning Guru Ganti", icon: Bell, count: homeroomLogs.length,
+            content: homeroomLogs.length ? badalDetails : <p><T>{"Tidak ada info guru ganti untuk kelas wali atau dampingan."}</T></p> },
+          { id: "kalender", label: "Kalender Akademik", icon: CalendarDays, count: mergedCalendarEventsToday.length,
+            content: mergedCalendarEventsToday.length ? calendarCards : <p><T>{"Tidak ada agenda pada tanggal ini."}</T></p> },
+          { id: "agenda", label: "Agenda 14 Hari Mendatang", icon: CalendarClock, count: agendaCount, calm: true, content: <div ref={setAgendaSlot} /> },
+        ]} />}
       </div>
+      {/* A class without a substitute must stay visible, not only behind the icon. */}
+      {wide && uncovered.length > 0 && (
+        <button type="button" onClick={() => setOpenNotice("badal")} className="neo-uncovered">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span><T>{"Badal belum ditentukan"}</T>: {uncovered.map(log => `${log.kelas} JP ${log.jam_ke}`).join(", ")}</span>
+        </button>
+      )}
 
       {/* Alert Banner Container for Wali Kelas & Pendamping Kelas with Hide/Show Toggle */}
-      {selectedTeacher && (waliLogsToday.length > 0 || pendampingLogsToday.length > 0) && (
+      {!wide && selectedTeacher && (waliLogsToday.length > 0 || pendampingLogsToday.length > 0) && (
         <div className="neo-homeroom-alert bg-amber-50/70 border border-amber-200/80 rounded-2xl p-4 shadow-xs space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start sm:items-center gap-2.5">
@@ -1064,45 +1140,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
           </div>
 
           {showNotifications && (
-            <div className="space-y-3 pt-2 border-t border-amber-200/60">
-              {/* Alert for Wali Kelas */}
-              {waliClass && waliLogsToday.length > 0 && (
-                <div className="bg-white border-l-4 border-amber-500 rounded-xl p-3.5 shadow-2xs">
-                  <div className="flex items-center gap-2 text-amber-900 font-extrabold text-xs mb-2.5">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span className="uppercase tracking-wider">INFO KELAS WALI ({waliClass}):</span>
-                  </div>
-                  <div className="text-slate-800 text-xs space-y-2">
-                    {waliLogsToday.map((log) => (
-                      <div key={log.id} className="flex items-start gap-2 bg-amber-50/80 p-2.5 rounded-lg border border-amber-100">
-                        <span className="leading-relaxed">
-                          🔔 Kelas <strong>{log.kelas}</strong> (Jam ke-{log.jam_ke} - <em>{log.mapel}</em>): Guru utama <strong>{log.guru_izin}</strong> izin.<SubstituteWarningSuffix log={log} assignedClass="text-amber-950 underline decoration-amber-400 font-extrabold" />
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Alert for Pendamping Kelas */}
-              {pendampingClass && pendampingLogsToday.length > 0 && (
-                <div className="bg-white border-l-4 border-indigo-500 rounded-xl p-3.5 shadow-2xs">
-                  <div className="flex items-center gap-2 text-indigo-950 font-extrabold text-xs mb-2.5">
-                    <Bell className="w-4 h-4 text-indigo-600 shrink-0" />
-                    <span className="uppercase tracking-wider">INFO KELAS DAMPINGAN ({pendampingClass}):</span>
-                  </div>
-                  <div className="text-slate-800 text-xs space-y-2">
-                    {pendampingLogsToday.map((log) => (
-                      <div key={log.id} className="flex items-start gap-2 bg-indigo-50/80 p-2.5 rounded-lg border border-indigo-100">
-                        <span className="leading-relaxed">
-                          🔔 Kelas <strong>{log.kelas}</strong> (Jam ke-{log.jam_ke} - <em>{log.mapel}</em>): Guru utama <strong>{log.guru_izin}</strong> izin.<SubstituteWarningSuffix log={log} assignedClass="text-indigo-950 underline decoration-indigo-400 font-extrabold" />
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            badalDetails
           )}
         </div>
       )}
@@ -1110,7 +1148,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       {dashboardType === "guru" ? (
         <>
           {/* Teacher Search Section */}
-          <div className={`neo-teacher-search-panel ${currentTeacherObj ? "max-md:hidden" : ""} bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm`}>
+          <div className={`neo-teacher-search-panel ${currentTeacherObj ? "max-md:hidden neo-teacher-chosen" : ""} bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm`}>
             <h2 className="text-xl font-semibold text-slate-800 mb-3 flex items-center gap-2">
               <Search className="w-5 h-5 text-blue-600" />
               Pencarian Guru
@@ -1119,10 +1157,13 @@ export const Dashboard: React.FC<DashboardProps> = ({
               Masukkan nama guru untuk menampilkan jadwal mengajar hari ini, jadwal lengkap mingguan, jam kosong, dan list mata pelajaran.
             </p>
             
+            {/* The chosen name is shown beside the field, so the field is empty and ready for another name. */}
             <DashboardTeacherSearch
+              key={currentTeacherObj?.nama}
               teachers={teachers}
-              selectedTeacher={selectedTeacher}
+              selectedTeacher={currentTeacherObj ? "" : selectedTeacher}
               onSelectTeacher={setSelectedTeacher}
+              placeholder={currentTeacherObj ? t("Cari guru lain…") : undefined}
             />
 
             {/* Selected Teacher Status Card */}
@@ -1299,6 +1340,15 @@ export const Dashboard: React.FC<DashboardProps> = ({
                       }
                     }
 
+                    const lessonTime = (() => {
+                    const isMonToThu = ["Senin", "Selasa", "Rabu", "Kamis"].includes(selectedDay);
+                    const hasG12 = item.items.some(i => isGrade1Or2(i.kelas));
+                    if (isMonToThu && item.jam_ke === 6 && !item.items.some(i => "source" in i && i.source !== "MASTER")) {
+                      return hasG12 ? "14:00 - 14:20" : "14:00 - 15:00";
+                    }
+                    return item.mulai && item.selesai ? `${item.mulai} - ${item.selesai}` : JAM_TIME_MAP[item.jam_ke];
+                    })();
+
                     return (
                       <div key={item.id} className="neo-timeline-entry relative group">
                         {/* Indicator Dot */}
@@ -1311,15 +1361,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                               <span className={`neo-lesson-jp text-xs font-bold px-2.5 py-1 rounded-md ${badgeClass}`}>
                                 <T>{"Jam Ke-"}</T>{item.jam_ke}
                               </span>
-                              <LessonClock className="text-sm font-medium opacity-85" time={
-                                (() => {
-                                  const isMonToThu = ["Senin", "Selasa", "Rabu", "Kamis"].includes(selectedDay);
-                                  const hasG12 = item.items.some(i => isGrade1Or2(i.kelas));
-                                  if (isMonToThu && item.jam_ke === 6 && !item.items.some(i => "source" in i && i.source !== "MASTER")) {
-                                    return hasG12 ? "14:00 - 14:20" : "14:00 - 15:00";
-                                  }
-                                  return item.mulai && item.selesai ? `${item.mulai} - ${item.selesai}` : JAM_TIME_MAP[item.jam_ke];
-                                })()} />
+                              <LessonClock className="text-sm font-medium opacity-85" time={lessonTime} />
                               <span className={`neo-lesson-tag ${labelText === "Kelas Tunggal" ? "max-md:hidden" : ""} text-[10px] font-semibold px-2 py-0.5 rounded-md ${tagClass}`}>
                                 {labelText}
                               </span>
@@ -1618,6 +1660,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                             )}
                           </div>
                         </div>
+                        {selectedDate === schoolToday && !item.isCancelledForInval && !item.isCancelledForKalender && !item.teacherUnavailable.unavailable && <NowPointer time={lessonTime} />}
                       </div>
                     );
                   })}
@@ -1643,7 +1686,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
       ) : (
         <>
           {/* Class Selection Section */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+          <div className={`${selectedClass ? "class-chosen" : ""} bg-white rounded-2xl border border-slate-200 p-6 shadow-sm`}>
             <h2 className="text-xl font-semibold text-slate-800 mb-3 flex items-center gap-2">
               <Table className="w-5 h-5 text-blue-600" />
               <T>{"Pilih Kelas"}</T>
@@ -1655,6 +1698,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
             <div className="relative max-w-xs">
               <select
                 id="class-select-dropdown"
+                aria-label={t("Pilih Kelas")}
                 value={selectedClass}
                 onChange={(e) => setSelectedClass(e.target.value)}
                 className="w-full pl-4 pr-10 py-3 bg-slate-50 hover:bg-slate-100/75 focus:bg-white text-slate-800 border border-slate-200 focus:border-blue-500 rounded-xl outline-none transition-all font-bold text-base shadow-sm appearance-none cursor-pointer"
@@ -2016,6 +2060,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
                           )}
                         </div>
                       </div>
+                      {selectedDate === schoolToday && !period.isAcademicEvent && <NowPointer time={timeLabel} />}
                     </div>
                   );
                 })}

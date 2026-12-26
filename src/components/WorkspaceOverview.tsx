@@ -37,16 +37,15 @@ export function ManagementWorkspace({teachers,logs,schoolToday,onNavigate,onSele
         <div className="neo-panel-divider"/>
         <h4 className="neo-small-heading"><T>{'Badal menunggu hari ini'}</T></h4>
         {summary.waitingRows.length===0?<p className="neo-empty"><T>{'Tidak ada baris WAITING pada snapshot hari ini.'}</T></p>:<div className="neo-queue">{summary.waitingRows.slice(0,5).map(row=><div className="neo-queue-item" key={row.id}><span className="neo-period">JP {number(row.jam_ke)}</span><div><strong>{row.kelas} · {row.mapel}</strong><small>{row.guru_izin}</small></div></div>)}</div>}
-        <button type="button" className="neo-text-button" onClick={()=>onNavigate('approved-leave-list')}><T>{'Daftar Badal dari Izin'}</T><ArrowRight size={16} aria-hidden="true"/></button>
+        <button type="button" className="neo-text-button" onClick={()=>onNavigate('approved-leave-list')}><T>{'Edit Izin'}</T><ArrowRight size={16} aria-hidden="true"/></button>
       </section>
-      <section className="neo-panel" aria-labelledby="neo-actions-heading"><div className="neo-panel-heading"><div><h3 id="neo-actions-heading"><T>{'Action Center'}</T></h3><p><T>{'Buka antrean resmi untuk status dan tindakan terbaru.'}</T></p></div><Bell size={20} aria-hidden="true"/></div>
+      <section className="neo-panel" aria-labelledby="neo-actions-heading"><div className="neo-panel-heading"><div><h3 id="neo-actions-heading"><T>{'Persetujuan Izin'}</T></h3><p><T>{'Buka antrean resmi untuk status dan tindakan terbaru.'}</T></p></div><Bell size={20} aria-hidden="true"/></div>
         <div className="neo-workflow-list">
           <Workflow icon={ClipboardCheck} label="Persetujuan Izin" description="Jumlah pengajuan tersedia di antrean resmi" onClick={()=>onNavigate('approval-izin')}/>
           <Workflow icon={UserPlus} label="Badal menunggu hari ini" description="Proses penugasan dari izin disetujui" count={summary.waitingCount} onClick={()=>onNavigate('approved-leave-list')}/>
           <Workflow icon={FileWarning} label="Tugas belum lengkap" description="Hari ini dan tanggal mendatang" count={summary.missingTasks.length} onClick={()=>onNavigate('action-center')}/>
           <Workflow icon={AlertTriangle} label="Versi & Konflik Jadwal" description="Periksa konflik melalui workflow asli" onClick={()=>onNavigate('schedule-control-center')}/>
         </div>
-        <button type="button" className="neo-text-button" onClick={()=>onNavigate('action-center')}><T>{'Buka Action Center'}</T><ArrowRight size={16} aria-hidden="true"/></button>
       </section>
     </div>
     {summary.missingTasks.length>0&&<section className="neo-panel" aria-labelledby="neo-task-heading"><div className="neo-panel-heading"><div><h3 id="neo-task-heading"><T>{'Antrean tugas guru'}</T></h3><p><T>{'Hari ini dan tanggal mendatang'}</T></p></div><strong className="neo-total">{number(summary.missingTasks.length)}</strong></div><div className="neo-queue">{summary.missingTasks.slice(0,4).map(task=><button type="button" className="neo-queue-item neo-queue-button" key={task.key} onClick={()=>{onSelectTeacher(task.absentTeacherName);onNavigate('lengkapi-tugas');}}><span className="neo-period">JP {number(task.period)}</span><div><strong>{task.absentTeacherName}</strong><small>{task.scheduleDate} · {task.classLabel} · {task.subjectLabel}</small></div><ArrowRight size={16} aria-hidden="true"/></button>)}</div></section>}

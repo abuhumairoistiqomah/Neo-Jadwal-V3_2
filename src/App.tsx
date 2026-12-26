@@ -1,4 +1,5 @@
 import {DailyLeaveNotice} from "./components/DailyLeaveNotice";
+import { useWideScreen } from "./hooks/useWideScreen";
 import React, { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { canSeeWorkspaceItem, committeeLanding } from "./domain/examCommitteeAccess";
 import { activeExam, initialExamMode, isExamPage, EXAM_CONTEXT_CHANGED, type PublicExamEvent } from "./domain/examSchedule";
@@ -162,6 +163,10 @@ export default function App() {
     window.location.replace(previewUrl(window.location.href, "mobile", activePage));
   };
   const [staffWorkspace, setStaffWorkspace] = useState<"management" | "teacher">("management");
+  // On computers the teacher Dashboard shows today's leave as an icon with a pop-up.
+  const wideScreen = useWideScreen();
+  const [leaveCount, setLeaveCount] = useState<number | null>(0);
+  const [leaveSlot, setLeaveSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { setStaffWorkspace("management"); }, [isAdmin]);
   const [scheduleEditorState, setScheduleEditorState] = useState<{ items: ScheduleItem[]; initialDate?: string; datedOnly?: boolean } | null>(null);
   const [schoolToday, setSchoolToday] = useState<string>(() => getSchoolTodayISO());
@@ -613,7 +618,7 @@ export default function App() {
 
     // Admin menu: by task rather than by the historical insertion order.
     { id: "approval-izin", label: "Persetujuan Izin", icon: ShieldCheck, adminOnly: true, section: "Administrasi" },
-    { id: "approved-leave-list", label: "Daftar Badal dari Izin", icon: ClipboardCheck, adminOnly: true },
+    { id: "approved-leave-list", label: "Edit Izin", icon: ClipboardCheck, adminOnly: true },
     { id: "action-center", label: "Action Center", icon: BellRing, adminOnly: true },
     { id: "input-pengganti", label: "Input Badal", icon: UserPlus, adminOnly: true },
     { id: "log-pengganti", label: "Log Izin & WA", icon: History, adminOnly: true },
@@ -625,8 +630,8 @@ export default function App() {
     { id: "education-calendar-admin", label: "Input Kalender Pendidikan", icon: CalendarPlus2, adminOnly: true },
     { id: "schedule-control-center", label: "Versi & Konflik Jadwal", icon: GitBranch, adminOnly: true },
 
-    { id: "medical-records", label: "Rekam Medis", icon: ClipboardCheck, adminOnly: true, section: "Analitik & Rekap" },
     { id: "management-analytics", label: "Management Analytics", icon: BarChart3, adminOnly: true, section: "Analitik & Rekap" },
+    { id: "medical-records", label: "Rekam Medis", icon: ClipboardCheck, adminOnly: true },
     { id: "teacher-statistics", label: "Statistik Individu Guru", icon: BarChart2, adminOnly: true },
     { id: "tabel-jam-kosong", label: "Tabel Jam Kosong", icon: Table, adminOnly: true },
     { id: "jam-kosong-semua", label: "Jam Kosong Semua", icon: Users, adminOnly: true },
@@ -658,7 +663,7 @@ export default function App() {
     {id: "exam-class", label: "Jadwal Kelas (Ujian)", icon: Layers, adminOnly: false, section: undefined},
     {id: "exam-room", label: "Jadwal Ruangan (Ujian)", icon: Building2, adminOnly: false, section: undefined},
     {id: "exam-leave", label: "Ajukan Izin (Ujian)", icon: ClipboardCheck, adminOnly: false, section: "Perizinan"},
-    ...navItems.filter(item=>item.id === "medical-records" || item.id === "exam-periods" || item.id === "exam-import" || item.id === "exam-leave-approval" || item.id === "exam-badal" || item.id === "exam-availability" || item.id === "exam-log" || item.id === "exam-analytics" || item.id === "exam-committee" || item.id === "exam-controlling"),
+    ...navItems.filter(item=>item.id === "medical-records" || item.id === "exam-periods" || item.id === "exam-import" || item.id === "exam-leave-approval" || item.id === "exam-badal" || item.id === "exam-availability" || item.id === "exam-log" || item.id === "exam-analytics" || item.id === "exam-committee" || item.id === "exam-controlling").map(item=>item.id==="medical-records"?{...item,section:"Analitik & Rekap"}:item),
   ];
   const visibleNavItems = (examMode ? examNavItems : navItems).filter(item=>canSeeWorkspaceItem(item, authReady && isAdmin, authReady && isExamCommittee)).map(item=>isExamCommittee&&item.id==="exam-log"?{...item,section:"Ujian"}:item);
   // Fetch the two most used pages quietly once the first screen is ready, so opening them has no empty moment.
@@ -673,7 +678,7 @@ export default function App() {
 
   const activeNavItem = visibleNavItems.find(item => item.id === activePage && canSeeWorkspaceItem(item, isAdmin, isExamCommittee));
   const mobileShortcuts = visibleNavItems.filter(item => (examMode ? ["exam-dashboard", "exam-personal", "exam-room"] : isAdmin
-    ? ["dashboard", "action-center", "input-pengganti"]
+    ? ["dashboard", "approval-izin", "input-pengganti"]
     : ["dashboard", "jadwal-lengkap", "jadwal-kelas", "ajukan-izin"]).includes(item.id));
 
   return (
@@ -1035,7 +1040,7 @@ export default function App() {
                 </div>
                 <div className="neo-hero-actions">
                   {isAdmin && staffWorkspace === "management" ? <>
-                    <button type="button" onClick={() => setActivePage("action-center")} className="neo-action neo-action-primary"><BellRing className="w-4 h-4" aria-hidden="true" /> <T>{"Action Center"}</T></button>
+                    <button type="button" onClick={() => setActivePage("approval-izin")} className="neo-action neo-action-primary"><ShieldCheck className="w-4 h-4" aria-hidden="true" /> <T>{"Persetujuan Izin"}</T></button>
                     <button type="button" onClick={() => setActivePage("input-pengganti")} className="neo-action neo-action-secondary"><UserPlus className="w-4 h-4" aria-hidden="true" /> <T>{"Input Badal"}</T></button>
                   </> : <>
                     <button type="button" onClick={() => setActivePage("jadwal-lengkap")} className="neo-action neo-action-primary"><Calendar className="w-4 h-4" aria-hidden="true" /> <T>{"Jadwal Pribadi"}</T></button>
@@ -1044,7 +1049,8 @@ export default function App() {
                 </div>
               </section>
             )}
-            {contextReady&&authReady&&(activePage==='dashboard'||activePage==='exam-dashboard')&&<DailyLeaveNotice key={`daily-${schoolToday}-${isAdmin}`}/>}
+            {contextReady&&authReady&&(activePage==='dashboard'||activePage==='exam-dashboard')&&<DailyLeaveNotice key={`daily-${schoolToday}-${isAdmin}`} slot={leaveSlot} onCount={setLeaveCount}
+              docked={wideScreen && activePage === "dashboard" && !(isAdmin && staffWorkspace === "management") && snapshotLoaded && !snapshotLoading && !snapshotError}/>}
             {contextReady&&authReady&&activePage==='medical-records'&&(isAdmin?<Suspense fallback={<p>Memuat…</p>}><MedicalRecords/></Suspense>:<AdminOnlyFallback onBack={()=>setActivePage(examMode?'exam-dashboard':'dashboard')}/>)}
             {!contextReady||!authReady ? <LessonSkeleton label={t("Memuat halaman…")}/> : null}
             {contextError&&<div role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 break-words"><T>Informasi periode ujian belum dapat dimuat.</T> {contextError}</div>}
@@ -1101,6 +1107,8 @@ export default function App() {
                 setSelectedTeacher={setSelectedTeacher}
                 isAdmin={isAdmin}
                 loadedFrom={loadedFrom}
+                leaveCount={leaveCount}
+                onLeaveSlot={setLeaveSlot}
                 onShowDate={showScheduleDate}
                 onEditSchedule={(items, options) => setScheduleEditorState({ items, initialDate: options?.initialDate, datedOnly: options?.datedOnly })}
                 setPage={setActivePage}
