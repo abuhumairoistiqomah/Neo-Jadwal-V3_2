@@ -7,6 +7,8 @@ import { buildRoomWeekDays } from "../domain/roomWeek";
 import { classifyRoomOccupancy } from "../domain/roomOccupancy";
 import { WeeklyRoomEditor } from "./WeeklyRoomEditor";
 import { RoomEventReservationsRepository, type RoomEventReservation } from "../infrastructure/repositories/roomEventReservationsRepository";
+import { RoomReservationForm } from "./RoomReservationForm";
+import { jpRangeLabel, reservationMessage, reservationWindow, RESERVATION_DAYS_AHEAD, type RoomRequest } from "../domain/roomReservation";
 import { JAM_TIME_MAP } from "../constants/schedule";
 import { getCurrentUserContext } from "../infrastructure/auth/supabaseAuthRepository";
 import { 
@@ -14,6 +16,8 @@ import {
   JadwalInsidentalItem, 
   MasterRuanganItem, 
   KalenderAkademikItem,
+  Teacher,
+  LogIzinItem,
   normalizeDay,
   isCombinedClassValue,
   isClassMatch,
@@ -52,7 +56,19 @@ interface JadwalRuanganProps {
   onChanged?: () => Promise<void> | void;
   /** Tells the app which (earliest) date is on screen, so older data can be loaded. */
   onShowDate?: (date: string) => void;
+  teachers?: Teacher[];
+  logs?: LogIzinItem[];
+  /** The name already searched in the app; only used to fill the reservation form. */
+  selectedTeacher?: string;
+  /** Staff: how many reservations wait for an answer (red number on the menu). */
+  onWaitingRooms?: (count: number) => void;
 }
+
+/** Waiting = grey, accepted reservation = soft yellow. */
+const RESERVATION_STYLE: Record<string, string> = {
+  Menunggu: "bg-slate-200 border-slate-300 text-slate-700",
+  Reservasi: "bg-yellow-100 border-yellow-300 text-yellow-950",
+};
 
 
 export function JadwalRuangan({
@@ -63,6 +79,10 @@ export function JadwalRuangan({
   onBack,
   onChanged = () => {},
   onShowDate,
+  teachers = [],
+  logs = [],
+  selectedTeacher = "",
+  onWaitingRooms,
 }: JadwalRuanganProps) {
   const {t} = useLanguage();
   const [canEditRooms, setCanEditRooms] = useState(false);
@@ -72,6 +92,12 @@ export function JadwalRuangan({
   const [roomEvents, setRoomEvents] = useState<RoomEventReservation[]>([]);
   const [eventsLoaded, setEventsLoaded] = useState(false);
   const [eventLoadError, setEventLoadError] = useState("");
+  // Teacher reservations. null = the database addition is not installed: the feature stays hidden.
+  const [roomRequests, setRoomRequests] = useState<RoomRequest[] | null>(null);
+  const [waiting, setWaiting] = useState<RoomRequest[]>([]);
+  const [reserving, setReserving] = useState(false);
+  const [deciding, setDeciding] = useState("");
+  const [decideError, setDecideError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -101,6 +127,7 @@ export function JadwalRuangan({
     isConflict: boolean;
     isCombined: boolean;
   } | null>(null);
+  const closeCell = () => { setCellDetailModal(null); setReserving(false); setDecideError(""); };
 
   // --- FILTER ACTIVE ROOMS ---
   const activeMasterRuangan = useMemo(() => {
@@ -198,15 +225,49 @@ export function JadwalRuangan({
     if (!firstWeekDate || !lastWeekDate) return;
     setEventsLoaded(false);setEventLoadError("");setRoomEvents([]);
     try {
-      const events = canEditRooms
-        ? await eventRepository.list(firstWeekDate,lastWeekDate)
-        : await eventRepository.listPublic(firstWeekDate,lastWeekDate);
-      setRoomEvents(events);
+      const [events, requests] = await Promise.all([
+        canEditRooms
+          ? eventRepository.list(firstWeekDate,lastWeekDate)
+          : eventRepository.listPublic(firstWeekDate,lastWeekDate),
+        eventRepository.requests(firstWeekDate,lastWeekDate),
+      ]);
+      // An accepted reservation is also an active event in the database: show it once, as a reservation.
+      const requestIds = new Set((requests || []).map(item => item.id));
+      setRoomEvents(events.filter(event => !requestIds.has(event.id)));
+      setRoomRequests(requests);
     } catch (err) {
       setEventLoadError(err instanceof Error ? err.message : String(err));
     } finally {setEventsLoaded(true);}
   }, [eventRepository,firstWeekDate,lastWeekDate,canEditRooms]);
   useEffect(() => {void loadRoomEvents();}, [loadRoomEvents]);
+  const loadWaiting = React.useCallback(async () => {
+    if (!canEditRooms) return;
+    try {
+      const list = await eventRepository.waitingRequests();
+      setWaiting(list); onWaitingRooms?.(list.length);
+    } catch { /* The room table keeps working; the list returns on the next refresh. */ }
+  }, [canEditRooms, eventRepository, onWaitingRooms]);
+  useEffect(() => {void loadWaiting();}, [loadWaiting]);
+
+  const decideRequest = async (id: string, action: "ACCEPT" | "REJECT" | "CANCEL") => {
+    if (deciding) return;
+    if (action === "CANCEL" && !window.confirm("Batalkan reservasi yang sudah diterima ini?")) return;
+    setDeciding(id); setDecideError("");
+    try {
+      await eventRepository.decide(id, action);
+      closeCell();
+      await Promise.all([loadRoomEvents(), loadWaiting()]);
+    } catch (err) {
+      setDecideError(reservationMessage(err instanceof Error ? err.message : String(err)));
+      void loadWaiting();
+    } finally { setDeciding(""); }
+  };
+  const decisionButtons = (request: RoomRequest, blocked = false) => <div className="flex flex-wrap gap-2">
+    {request.status === "PENDING" ? <>
+      <button type="button" disabled={Boolean(deciding) || blocked} onClick={() => void decideRequest(request.id, "ACCEPT")} className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-black text-white disabled:opacity-50"><T>{"Terima"}</T></button>
+      <button type="button" disabled={Boolean(deciding)} onClick={() => void decideRequest(request.id, "REJECT")} className="rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-black text-rose-700 disabled:opacity-50"><T>{"Tolak"}</T></button>
+    </> : <button type="button" disabled={Boolean(deciding)} onClick={() => void decideRequest(request.id, "CANCEL")} className="rounded-xl border border-rose-300 bg-white px-4 py-2 text-xs font-black text-rose-700 disabled:opacity-50"><T>{"Batalkan Reservasi"}</T></button>}
+  </div>;
 
   const selectedRoomEvents = roomEvents.filter(event => event.room_id===selectedRoomId);
   const eventAtPeriod=(date:string,period:number) => {
@@ -384,6 +445,20 @@ export function JadwalRuangan({
       }
     }
 
+    // Teacher reservations are stored by JP. A waiting one only fills an empty cell, never a real lesson.
+    for (const request of roomRequests || []) {
+      if (request.room_id !== selectedRoomId || !grid[request.event_date]) continue;
+      for (let jp = request.period_start; jp <= request.period_end; jp++) {
+        const cell = grid[request.event_date][jp];
+        if (request.status === "PENDING" && cell.length > 0) continue;
+        cell.push({
+          id: `room_request_${request.id}`, kelas: request.class_label || "Tanpa kelas", mapel: request.title,
+          guru: request.organizer, source: request.status === "PENDING" ? "Menunggu" : "Reservasi",
+          alasan: request.description || "", isOverride: true, request,
+        });
+      }
+    }
+
     // 4. Sort classes within each cell and calculate stats
     let totalSlots = 0;
     let conflicts = 0;
@@ -392,7 +467,7 @@ export function JadwalRuangan({
       for (let jam = 0; jam <= 6; jam++) {
         const items = grid[dayInfo.dateStr][jam];
         if (items.length > 0) {
-          totalSlots += items.length;
+          totalSlots += items.filter(item => item.source !== "Menunggu").length;
           // Sort classes in cell naturally
           items.sort((a, b) => a.kelas.localeCompare(b.kelas, undefined, { numeric: true, sensitivity: "base" }));
           
@@ -407,7 +482,16 @@ export function JadwalRuangan({
       totalConflicts: conflicts,
       unknownRoomIds: Array.from(unmappedIds)
     };
-  }, [selectedRoomId, weekDays, schedules, jadwalInsidental, masterRuangan, kalenderAkademik, roomEvents]);
+  }, [selectedRoomId, weekDays, schedules, jadwalInsidental, masterRuangan, kalenderAkademik, roomEvents, roomRequests]);
+
+  // --- EMPTY SLOT -> RESERVATION ---
+  const slotWindow = (date: string, dayName: string, jp: number) =>
+    roomRequests === null || !eventsLoaded || eventLoadError ? "HIDDEN" : reservationWindow(date, dayName, jp, schedules);
+  const lastFreePeriod = (date: string, jp: number) => {
+    let last = jp;
+    while (last < 6 && (scheduleGrid[date]?.[last + 1] || []).length === 0) last += 1;
+    return last;
+  };
 
   // Default JP Time Range Labels
   // RC1.7.1: use the same canonical JP fallback times as the Supabase
@@ -611,6 +695,21 @@ export function JadwalRuangan({
       {eventLoadError && <div role="alert" className="rounded-xl bg-rose-50 border border-rose-300 p-3 text-xs font-bold text-rose-800">Reservasi event belum dapat dibaca: {eventLoadError}. Sel kalender TIDAK boleh dianggap tersedia sampai data event berhasil dimuat.</div>}
       {eventsLoaded && !eventLoadError && <div className="flex justify-end"><button type="button" onClick={()=>void loadRoomEvents()} className="text-xs font-bold text-indigo-700 underline">Refresh Reservasi Event</button></div>}
 
+      {canEditRooms && waiting.length > 0 && <section aria-label={t("Reservasi menunggu")} className="space-y-3 rounded-2xl border border-slate-300 bg-slate-100 p-4">
+        <h2 className="flex items-center gap-2 text-sm font-black text-slate-900"><T>{"Reservasi menunggu"}</T><span className="rounded-full bg-red-600 px-2 text-xs leading-5 text-white">{waiting.length}</span></h2>
+        {decideError && !cellDetailModal && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-2.5 text-xs font-bold text-rose-800">{decideError}</p>}
+        <div className="grid gap-2 lg:grid-cols-2">{waiting.map(request => <div key={request.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700">
+          <div className="min-w-0 space-y-0.5">
+            <strong className="block text-sm text-slate-900">{getRoomDisplayName(request.room_id, masterRuangan)}</strong>
+            <span className="block font-bold">{new Date(`${request.event_date}T00:00:00Z`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "short", timeZone: "UTC" })} · {jpRangeLabel(request.period_start, request.period_end)}</span>
+            <span className="block">{[request.organizer, request.class_label, request.title].filter(Boolean).join(" · ")}</span>
+            {request.description && <span className="block italic text-slate-600">{request.description}</span>}
+            {request.blocked_by && <span className="block font-bold text-rose-700">Ruangan sudah terpakai: {request.blocked_by}</span>}
+          </div>
+          {decisionButtons(request, Boolean(request.blocked_by))}
+        </div>)}</div>
+      </section>}
+
       <ScheduleScrollHint/>
       <ScheduleDayFocus value={dayFocus} onChange={setDayFocus} dates={focusDates} today={focusToday}/>
       {/* MAIN WEEKLY GRID SCHEDULE TABLE (DESKTOP) */}
@@ -656,7 +755,7 @@ export function JadwalRuangan({
                       ({ conflict: isConflict, combined: isCombined } = classifyRoomOccupancy(usages));
 
                       const handleOpenCellDetail = () => {
-                        if (roomEditMode && canEditRooms && eventsLoaded && !eventLoadError) {
+                        if (roomEditMode && canEditRooms && eventsLoaded && !eventLoadError && !usages.some(u => u.request)) {
                           openRoomEdit(dayInfo.dateStr,jam,usages);
                           return;
                         }
@@ -690,7 +789,7 @@ export function JadwalRuangan({
                             <div className="h-full w-full flex flex-col items-center justify-center p-1.5 rounded-xl border border-dashed border-slate-200 text-slate-300 hover:text-blue-600 hover:border-blue-300 transition-all text-xs font-medium italic group">
                               <span>{eventsLoaded && !eventLoadError ? 'Kosong' : 'Event belum diverifikasi'}</span>
                               <span className="text-[9px] text-blue-600 font-bold opacity-0 group-hover:opacity-100 transition-opacity">
-                                🔍 Klik detail
+                                {slotWindow(dayInfo.dateStr, dayInfo.name, jam) === "OPEN" ? "+ Reservasi" : "🔍 Klik detail"}
                               </span>
                             </div>
                           ) : usages.length === 1 ? (
@@ -700,7 +799,8 @@ export function JadwalRuangan({
                               return (
                                 <div 
                                   className={`h-full w-full p-2 rounded-xl border shadow-2xs hover:shadow-xs transition-all flex flex-col justify-between overflow-hidden ${
-                                    u.source === "Event"
+                                    RESERVATION_STYLE[u.source] ? RESERVATION_STYLE[u.source]
+                                      : u.source === "Event"
                                       ? "bg-amber-50/90 border-amber-200 text-amber-950"
                                       : u.source === "Insidental"
                                       ? "bg-indigo-50/90 border-indigo-200 text-indigo-950"
@@ -713,11 +813,12 @@ export function JadwalRuangan({
                                       {u.kelas}
                                     </span>
                                     <span className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded border shrink-0 ${
-                                      u.source === "Insidental"
+                                      RESERVATION_STYLE[u.source] ? "bg-white/80 text-slate-800 border-slate-300"
+                                        : u.source === "Insidental"
                                         ? "bg-indigo-100 text-indigo-800 border-indigo-300"
                                         : "bg-blue-100 text-blue-800 border-blue-300"
                                     }`}>
-                                      {u.source === "Event" ? "Event" : u.source === "Insidental" ? "Insidental" : "Reguler"}
+                                      {u.source}
                                     </span>
                                   </div>
 
@@ -799,7 +900,7 @@ export function JadwalRuangan({
                   ({ conflict: isConflict, combined: isCombined } = classifyRoomOccupancy(usages));
 
                   const handleOpenCellDetail = () => {
-                    if (roomEditMode && canEditRooms && eventsLoaded && !eventLoadError) {
+                    if (roomEditMode && canEditRooms && eventsLoaded && !eventLoadError && !usages.some(u => u.request)) {
                       openRoomEdit(dayInfo.dateStr,jam,usages);
                       return;
                     }
@@ -827,7 +928,7 @@ export function JadwalRuangan({
                       </div>
 
                       {usages.length === 0 ? (
-                        <div className="text-xs text-slate-400 italic py-1">{eventsLoaded && !eventLoadError ? 'Kosong' : 'Event belum diverifikasi'}</div>
+                        <div className="text-xs text-slate-400 italic py-1">{eventsLoaded && !eventLoadError ? 'Kosong' : 'Event belum diverifikasi'}{slotWindow(dayInfo.dateStr, dayInfo.name, jam) === "OPEN" && <span className="font-semibold not-italic text-blue-600"> · ketuk untuk reservasi</span>}</div>
                       ) : (
                         <div className="space-y-2 mt-1">
                           {usages.map((u, idx) => {
@@ -840,6 +941,7 @@ export function JadwalRuangan({
                                     ? "bg-red-50 border-red-300 text-red-950"
                                     : isCombined
                                       ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                                      : RESERVATION_STYLE[u.source] ? RESERVATION_STYLE[u.source]
                                       : u.source === "Event"
                                         ? "bg-amber-50 border-amber-200 text-amber-950"
                                       : u.source === "Insidental"
@@ -911,7 +1013,7 @@ export function JadwalRuangan({
       {cellDetailModal && (
         <div 
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs animate-in fade-in duration-200"
-          onClick={() => setCellDetailModal(null)}
+          onClick={() => { if (!reserving) closeCell(); }}
         >
           <div 
             className="bg-white rounded-3xl max-w-lg w-full shadow-2xl overflow-hidden border border-slate-200 animate-in zoom-in-95 duration-150 flex flex-col max-h-[90vh]"
@@ -944,7 +1046,7 @@ export function JadwalRuangan({
               </div>
 
               <button
-                onClick={() => setCellDetailModal(null)}
+                onClick={closeCell}
                 className="p-2 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
                 title="Tutup"
               >
@@ -968,13 +1070,23 @@ export function JadwalRuangan({
 
             {/* Modal Body Content */}
             <div className="p-5 overflow-y-auto space-y-4">
-              {cellDetailModal.usages.length === 0 ? (
+              {reserving ? <RoomReservationForm
+                roomId={selectedRoomId} date={cellDetailModal.dateStr} period={cellDetailModal.jamKe}
+                lastFreePeriod={lastFreePeriod(cellDetailModal.dateStr, cellDetailModal.jamKe)}
+                teachers={teachers} selectedTeacher={selectedTeacher} schedules={schedules}
+                jadwalInsidental={jadwalInsidental} logs={logs} kalenderAkademik={kalenderAkademik}
+                onSubmit={async input => { try { await eventRepository.request(input); } finally { void loadRoomEvents(); void loadWaiting(); } }}
+                onClose={closeCell}
+              /> : cellDetailModal.usages.length === 0 ? (
                 <div className="py-8 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200 space-y-2">
                   <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
                   <p className="text-sm font-bold text-slate-800">Ruangan Kosong (Tersedia)</p>
                   <p className="text-xs text-slate-500 max-w-xs mx-auto">
                     Tidak ada jadwal kegiatan atau kelas pembelajaran yang menggunakan ruangan ini pada {cellDetailModal.jamLabel}.
                   </p>
+                  {slotWindow(cellDetailModal.dateStr, cellDetailModal.dayName, cellDetailModal.jamKe) === "OPEN" && <button type="button" onClick={() => setReserving(true)} className="mt-2 inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-black text-white"><CalendarDays className="h-4 w-4" /><T>{"Reservasi Ruangan"}</T></button>}
+                  {slotWindow(cellDetailModal.dateStr, cellDetailModal.dayName, cellDetailModal.jamKe) === "PASSED" && <p className="text-xs font-semibold text-slate-500">Jam ini sudah lewat, tidak bisa direservasi.</p>}
+                  {slotWindow(cellDetailModal.dateStr, cellDetailModal.dayName, cellDetailModal.jamKe) === "TOO_FAR" && <p className="text-xs font-semibold text-slate-500">Reservasi dibuka sampai {RESERVATION_DAYS_AHEAD} hari ke depan.</p>}
                 </div>
               ) : (
                 <>
@@ -1013,6 +1125,7 @@ export function JadwalRuangan({
                             ? "bg-red-50/90 border-red-200"
                             : cellDetailModal.isCombined
                               ? "bg-emerald-50/90 border-emerald-200"
+                              : RESERVATION_STYLE[u.source] ? RESERVATION_STYLE[u.source]
                               : u.source === "Insidental"
                                 ? "bg-indigo-50/90 border-indigo-200"
                                 : "bg-blue-50/90 border-blue-200"
@@ -1060,6 +1173,11 @@ export function JadwalRuangan({
                             <span className="italic">{u.alasan}</span>
                           </div>
                         )}
+                        {u.request && u.source === "Menunggu" && !canEditRooms && <p className="text-xs font-semibold text-slate-700">Menunggu persetujuan admin.</p>}
+                        {u.request && canEditRooms && <>
+                          {decideError && <p role="alert" className="rounded-xl border border-rose-300 bg-rose-50 p-2.5 text-xs font-bold text-rose-800">{decideError}</p>}
+                          {decisionButtons(u.request)}
+                        </>}
                       </div>
                     ))}
                   </div>
@@ -1068,18 +1186,18 @@ export function JadwalRuangan({
             </div>
 
             {/* Modal Footer */}
-            <div className="bg-slate-50 px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
-              {canEditRooms && <button onClick={() => {
+            {!reserving && <div className="bg-slate-50 px-5 py-3 border-t border-slate-200 flex justify-end gap-2">
+              {canEditRooms && !cellDetailModal.usages.some(u => u.request) && <button onClick={() => {
                 openRoomEdit(cellDetailModal.dateStr,cellDetailModal.jamKe,cellDetailModal.usages);
                 setCellDetailModal(null);
               }} className="inline-flex items-center gap-1 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-black text-white"><Pencil className="h-4 w-4" /> Edit Ruangan</button>}
               <button
-                onClick={() => setCellDetailModal(null)}
+                onClick={closeCell}
                 className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-all shadow-2xs active:scale-95"
               >
                 Tutup
               </button>
-            </div>
+            </div>}
           </div>
         </div>
       )}

@@ -14,6 +14,7 @@ import { Dashboard } from "./components/Dashboard";
 import { LessonSkeleton } from "./components/ui/LessonSkeleton";
 import { ManagementWorkspace } from "./components/WorkspaceOverview";
 import { requireSupabaseClient } from "./infrastructure/supabase/client";
+import { RoomEventReservationsRepository } from "./infrastructure/repositories/roomEventReservationsRepository";
 import { ListMapel } from "./components/ListMapel";
 import { ListGuruKelas } from "./components/ListGuruKelas";
 import { JamKosongIndividu } from "./components/JamKosongIndividu";
@@ -676,6 +677,17 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [snapshotLoaded]);
 
+  // Red number on "Jadwal Ruangan" for staff: room reservations that still wait for an answer.
+  const [waitingRooms, setWaitingRooms] = useState(0);
+  useEffect(() => {
+    if (!authReady || !isAdmin) { setWaitingRooms(0); return; }
+    if (activePage === "jadwal-ruangan") return; // That page reads the list itself and reports the number.
+    let current = true;
+    new RoomEventReservationsRepository().waitingRequests()
+      .then(list => { if (current) setWaitingRooms(list.length); }).catch(() => {});
+    return () => { current = false; };
+  }, [authReady, isAdmin, activePage]);
+
   const activeNavItem = visibleNavItems.find(item => item.id === activePage && canSeeWorkspaceItem(item, isAdmin, isExamCommittee));
   const mobileShortcuts = visibleNavItems.filter(item => (examMode ? ["exam-dashboard", "exam-personal", "exam-room"] : isAdmin
     ? ["dashboard", "approval-izin", "input-pengganti"]
@@ -783,6 +795,7 @@ export default function App() {
                         <span className="min-w-0 whitespace-normal break-words leading-snug" lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.label)}</span>
                       </>
                     )}
+                    {item.id === "jadwal-ruangan" && waitingRooms > 0 && <span aria-label={`${waitingRooms} reservasi menunggu`} className="ml-auto shrink-0 rounded-full bg-red-600 px-1.5 text-[11px] font-black leading-5 text-white">{waitingRooms}</span>}
                   </button>
                   </React.Fragment>
                 );
@@ -910,6 +923,7 @@ export default function App() {
                   >
                     <Icon className="w-4 h-4 shrink-0 mt-0.5 text-slate-400" />
                     <span className="min-w-0 whitespace-normal break-words leading-snug" lang={language} dir={language === "ar" ? "rtl" : undefined}>{t(item.label)}</span>
+                    {item.id === "jadwal-ruangan" && waitingRooms > 0 && <span aria-label={`${waitingRooms} reservasi menunggu`} className="ml-auto shrink-0 rounded-full bg-red-600 px-1.5 text-[11px] font-black leading-5 text-white">{waitingRooms}</span>}
                   </button>
                   </React.Fragment>
                 );
@@ -1260,6 +1274,10 @@ export default function App() {
                 schedules={schedules}
                 jadwalInsidental={jadwalInsidental}
                 masterRuangan={masterRuangan}
+                teachers={teachers}
+                logs={logs}
+                selectedTeacher={selectedTeacher}
+                onWaitingRooms={setWaitingRooms}
                 kalenderAkademik={kalenderAkademik}
                 onChanged={async () => { await refreshFromSupabase(); }}
                 onBack={() => setActivePage("dashboard")}
