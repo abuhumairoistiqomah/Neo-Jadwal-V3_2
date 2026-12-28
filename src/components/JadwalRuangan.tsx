@@ -788,9 +788,10 @@ export function JadwalRuangan({
                           {usages.length === 0 ? (
                             <div className="h-full w-full flex flex-col items-center justify-center p-1.5 rounded-xl border border-dashed border-slate-200 text-slate-300 hover:text-blue-600 hover:border-blue-300 transition-all text-xs font-medium italic group">
                               <span>{eventsLoaded && !eventLoadError ? 'Kosong' : 'Event belum diverifikasi'}</span>
-                              <span className="text-[9px] text-blue-600 font-bold opacity-0 group-hover:opacity-100 transition-opacity">
-                                {slotWindow(dayInfo.dateStr, dayInfo.name, jam) === "OPEN" ? "+ Reservasi" : "🔍 Klik detail"}
-                              </span>
+                              {/* The click is handled by the whole cell. */}
+                              {!roomEditMode && slotWindow(dayInfo.dateStr, dayInfo.name, jam) === "OPEN"
+                                ? <button type="button" className="mt-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold not-italic text-blue-700 group-hover:border-blue-400 group-hover:bg-blue-100">+ Reservasi</button>
+                                : <span className="text-[9px] text-blue-600 font-bold opacity-0 group-hover:opacity-100 transition-opacity">🔍 Klik detail</span>}
                             </div>
                           ) : usages.length === 1 ? (
                             (() => {
